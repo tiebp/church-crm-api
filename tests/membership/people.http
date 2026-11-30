@@ -1,0 +1,425 @@
+###
+### Church CMS API - People Requests
+### Use with IntelliJ IDEA HTTP Client or VS Code REST Client extension
+###
+
+### ===== CONFIGURATION =====
+@keycloak_url = http://localhost:8080
+@api_url = http://localhost:8081
+@realm = church-cms
+@client_id = church-cms-ui
+@client_secret = 27074815-E8EF-469A-A183-DE11B802F90B
+### The realm's default user has no ADMIN role; any authenticated user may create a person.
+@username = john.doe
+@password = 12345
+
+### ===== AUTHENTICATION =====
+
+### 1. Get Access Token from Keycloak
+### The church is taken from the JWT organization_id claim; no specific role is required.
+# @name getToken
+POST {{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password
+&client_id={{client_id}}
+&client_secret={{client_secret}}
+&username={{username}}
+&password={{password}}
+&scope=email
+
+> {% client.global.set("access_token", response.body.access_token); %}
+
+### ===== PREREQUISITE: CREATE A FAMILY =====
+
+### 2. Create a family to hold the people (Should return 201)
+### Family names are unique per church; change the name if it already exists.
+# @name createFamily
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "People Requests"
+}
+
+> {% client.global.set("family_id", response.body.id); %}
+
+### ===== CREATE PEOPLE =====
+
+### 3. Create a person with only the required fields (Should return 201)
+### dateOfBirth, contactInfo, and membership dates are omitted.
+# @name createPersonRequired
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 4. Create a person with all supported fields (Should return 201)
+### familyName and statusLabel are resolved by the server; audit fields are populated.
+# @name createPersonFull
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "firstName": "Jane",
+    "middleName": "Ann",
+    "lastName": "Doe"
+  },
+  "familyRole": "wife",
+  "dateOfBirth": "1985-04-12",
+  "contactInfo": {
+    "cellPhone": "+1 555 0100",
+    "homePhone": "+1 555 0101",
+    "workPhone": "+1 555 0102",
+    "email": "jane.doe@example.com",
+    "socialNetwork": {
+      "facebook": "jane.doe",
+      "instagram": "janedoe"
+    }
+  },
+  "membershipInfo": {
+    "statusCode": "member",
+    "baptismDate": "2000-01-01",
+    "membershipDate": "2010-06-20",
+    "friendDate": "2019-01-01"
+  }
+}
+
+> {% client.global.set("person_id", response.body.id); %}
+
+### 5. Blank optional values are normalized (Should return 201)
+### firstName/lastName are trimmed, middleName and contact fields become null,
+### statusCode is trimmed to "guest", and the empty socialNetwork stores no entries.
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "firstName": "  John  ",
+    "middleName": "   ",
+    "lastName": "  Smith  "
+  },
+  "familyRole": "husband",
+  "contactInfo": {
+    "cellPhone": "   ",
+    "homePhone": "",
+    "workPhone": " ",
+    "email": "   ",
+    "socialNetwork": {}
+  },
+  "membershipInfo": {
+    "statusCode": " guest "
+  }
+}
+
+### 6. Request churchId is ignored (Should return 201 for the JWT's church)
+### Change the churchId below to any other UUID; the response churchId stays the caller's.
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "churchId": "00000000-0000-0000-0000-000000000000",
+  "name": {
+    "lastName": "Ignored Church"
+  },
+  "familyRole": "child",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 7. Store every supported social network (Should return 201)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "firstName": "Alex",
+    "lastName": "Rivera"
+  },
+  "familyRole": "other",
+  "contactInfo": {
+    "socialNetwork": {
+      "facebook": "alex.rivera",
+      "x": "alexrivera",
+      "linkedin": "alex-rivera",
+      "instagram": "alexrivera"
+    }
+  },
+  "membershipInfo": {
+    "statusCode": "regular_attender"
+  }
+}
+
+### ===== ERROR SCENARIOS =====
+
+### 8. Unauthenticated request (Should return 401)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 9. Missing family path identifier (Should return 404)
+### No route is exposed at /membership/families/people.
+POST {{api_url}}/membership/families/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 10. Nonexistent family (Should return 404)
+POST {{api_url}}/membership/families/00000000-0000-0000-0000-000000000001/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 11. Missing name (Should return 400 with fieldErrors.name)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 12. Blank last name (Should return 400 with fieldErrors['name.lastName'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "   "
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 13. Invalid family role (Should return 400 with fieldErrors.familyRole)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "Husband",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 14. Future date of birth (Should return 400 with fieldErrors.dateOfBirth)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "dateOfBirth": "2999-01-01",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 15. Future baptism date (Should return 400 with fieldErrors['membershipInfo.baptismDate'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "guest",
+    "baptismDate": "2999-01-01"
+  }
+}
+
+### 16. Malformed date (Should return 400 with fieldErrors.dateOfBirth)
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "dateOfBirth": "12/04/1985",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 17. Invalid email (Should return 400 with fieldErrors['contactInfo.email'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "contactInfo": {
+    "email": "not-an-email"
+  },
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 18. Too-short phone (Should return 400 with fieldErrors['contactInfo.cellPhone'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "contactInfo": {
+    "cellPhone": "12"
+  },
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 19. Unknown membership status (Should return 400 with fieldErrors['membershipInfo.statusCode'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "unknown_status"
+  }
+}
+
+### 20. Blank membership status (Should return 400 with fieldErrors['membershipInfo.statusCode'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "membershipInfo": {
+    "statusCode": "   "
+  }
+}
+
+### 21. Unknown social network code (Should return 400 with fieldErrors['contactInfo.socialNetwork'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "contactInfo": {
+    "socialNetwork": {
+      "myspace": "jane.doe"
+    }
+  },
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### 22. Blank social network handle (Should return 400 with fieldErrors['contactInfo.socialNetwork'])
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "lastName": "Doe"
+  },
+  "familyRole": "other",
+  "contactInfo": {
+    "socialNetwork": {
+      "facebook": "   "
+    }
+  },
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+### ===== NO READ ENDPOINT =====
+
+### 23. Only POST /membership/families/{familyId}/people is exposed
+### GET /people/{id} returns 404 (not 403) and never returns person data.
+GET {{api_url}}/people/{{person_id}}
+Authorization: Bearer {{access_token}}
+
+### ===== TENANT ISOLATION =====
+
+### To verify a family from another church is hidden, obtain a token whose
+### organization_id claim belongs to a different church, then repeat request #4
+### with that church's family UUID in the path. The API returns 404 and does not
+### create the person.
+###

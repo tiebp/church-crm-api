@@ -24,6 +24,8 @@ interface MembershipStatusRepository extends JpaRepository<MembershipStatus, UUI
 
     boolean existsByChurchIdAndCodeIgnoreCase(UUID churchId, String code);
 
+    Optional<MembershipStatus> findByChurchIdAndCodeAndActiveTrue(UUID churchId, String code);
+
     boolean existsByChurchIdAndIsDefaultTrue(UUID churchId);
 
     /**

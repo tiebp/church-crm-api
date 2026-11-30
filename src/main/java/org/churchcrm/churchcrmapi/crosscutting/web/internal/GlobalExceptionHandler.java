@@ -1,6 +1,8 @@
 package org.churchcrm.churchcrmapi.crosscutting.web.internal;
 
+import com.fasterxml.jackson.databind.JsonMappingException;
 import lombok.extern.slf4j.Slf4j;
+import tools.jackson.core.JacksonException;
 import org.churchcrm.churchcrmapi.crosscutting.security.UnauthorizedException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ForbiddenException;
@@ -11,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -23,6 +26,8 @@ import java.net.URI;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
  * Global exception handler that returns RFC 9457 Problem Details format for all exceptions.
@@ -209,6 +214,54 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problemDetail.setProperty("fieldErrors", fieldErrors);
         
         return ResponseEntity.badRequest().body(problemDetail);
+    }
+
+    /**
+     * Handles unreadable request bodies (HTTP 400).
+     * Extracts the JSON field path so malformed dates and similar values
+     * are reported as field-level validation errors.
+     */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(
+            HttpMessageNotReadableException ex,
+            HttpHeaders headers,
+            HttpStatusCode status,
+            WebRequest request) {
+
+        Map<String, String> fieldErrors = new HashMap<>();
+        String field = extractJsonFieldPath(ex.getCause());
+        if (!field.isEmpty()) {
+            fieldErrors.put(field, "Invalid value");
+        }
+
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                "Validation failed for one or more fields"
+        );
+        problemDetail.setTitle("Bad Request");
+        problemDetail.setType(URI.create("about:blank"));
+        problemDetail.setProperty("timestamp", Instant.now());
+        if (!fieldErrors.isEmpty()) {
+            problemDetail.setProperty("fieldErrors", fieldErrors);
+        }
+
+        return ResponseEntity.badRequest().body(problemDetail);
+    }
+
+    private String extractJsonFieldPath(Throwable cause) {
+        if (cause instanceof JsonMappingException mappingException) {
+            return mappingException.getPath().stream()
+                    .map(JsonMappingException.Reference::getFieldName)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.joining("."));
+        }
+        if (cause instanceof JacksonException jacksonException) {
+            return jacksonException.getPath().stream()
+                    .map(JacksonException.Reference::getPropertyName)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.joining("."));
+        }
+        return "";
     }
 
     /**

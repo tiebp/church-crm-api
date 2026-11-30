@@ -8,7 +8,7 @@ See `proposal.md` for motivation and `specs/membership/people/spec.md` for the b
 
 **Goals:**
 
-- Add one creation-only endpoint that persists a person and its social-network rows atomically inside an existing family.
+- Add one creation-only endpoint that persists a person and its social networks atomically inside an existing family.
 - Keep church scoping derived solely from the JWT and reuse the existing active-status configuration.
 - Normalize optional blank inputs to null and return field-level errors for all business validation.
 - Enforce cross-entity consistency in the `membership` schema without adding cross-schema foreign keys.
@@ -34,11 +34,11 @@ The route is `POST /membership/families/{familyId}/people`, with `Location: /peo
 
 ### 3. Order work inside one transaction
 
-`PersonService.create` is `@Transactional` and performs work in this order: seed defaults, resolve the family, resolve the active status, validate remaining business rules, save and flush the person and social rows. Seeding is called first because the existing native seed query clears the persistence context; loading family or status entities before it would leave them detached. All repository calls use default `REQUIRED` propagation, so a later `NotFoundException` or `ValidationException` rolls back the seeded rows as well as the person rows. Failures therefore persist nothing while still making defaults available before resolution.
+`PersonService.create` is `@Transactional` and performs work in this order: seed defaults, resolve the family, resolve the active status, validate remaining business rules, save and flush the person with its JSONB social networks. Seeding is called first because the existing native seed query clears the persistence context; loading family or status entities before it would leave them detached. All repository calls use default `REQUIRED` propagation, so a later `NotFoundException` or `ValidationException` rolls back the seeded rows as well as the person row. Failures therefore persist nothing while still making defaults available before resolution.
 
 ### 4. Use scalar references and embedded value objects
 
-`Person` holds a UUID `id`, `churchId`, `familyId`, embedded name, contact, and membership-info value objects, optional dates, and an embedded `Audit`. `PersonSocialNetwork` holds a UUID `id`, `personId`, `networkCode`, `handle`, and an embedded `Audit`. Neither entity uses inheritance. `familyName` and `statusLabel` are read from the resolved family/status entities and placed only on the response DTO; they are not persisted on the person. MapStruct maps entity/DTO boundaries and flattens audit fields, consistent with ADR-0010 and ADR-0011.
+`Person` holds a UUID `id`, `churchId`, `familyId`, embedded name, contact, and membership-info value objects, optional dates, and an embedded `Audit`. The embedded `PersonContactInfo` stores social networks as a `Map<String, String>` mapped to a JSONB column, keyed by network code. The entity uses no inheritance and no child social-network entity. `familyName` and `statusLabel` are read from the resolved family/status entities and placed only on the response DTO; they are not persisted on the person. MapStruct maps entity/DTO boundaries and flattens audit fields, consistent with ADR-0010 and ADR-0011.
 
 ### 5. Split validation between records and service
 
@@ -46,7 +46,7 @@ Bean Validation on the immutable records handles required fields, lengths, patte
 
 ### 6. Enforce database constraints in `membership`
 
-The new Flyway migration creates `membership.people` and `membership.person_social_networks` with audit columns, indexes on `church_id`, `family_id`, and `status_code`, and a unique constraint on `(person_id, network_code)`. Additive unique indexes on `membership.families(church_id, id)` and `membership.membership_statuses(church_id, code)` enable same-schema composite FKs from `people` to those tables. Social-network rows use an FK to `people` with `ON DELETE CASCADE`. No cross-schema FK is introduced, per ADR-0009. Active-status enforcement remains in the service because a simple FK cannot express the active flag.
+The new Flyway migration creates `membership.people` with audit columns, indexes on `church_id`, `family_id`, and `status_code`, and a JSONB `social_networks` column. Additive unique indexes on `membership.families(church_id, id)` and `membership.membership_statuses(church_id, code)` enable same-schema composite FKs from `people` to those tables. No social-network child table is created and no cross-schema FK is introduced, per ADR-0009. Active-status enforcement remains in the service because a simple FK cannot express the active flag.
 
 ### 7. Verify with the existing four test levels
 
@@ -62,8 +62,8 @@ Unit tests cover DTO normalization, mapper behavior, and service validation/bran
 
 ## Migration Plan
 
-1. Add `membership/V3__create_people_and_social_networks_table.sql` before code that references the tables.
-2. Create both tables with audit columns, indexes, uniqueness, and same-schema FKs; add the two supporting unique indexes on existing `membership` tables.
+1. Add `membership/V3__create_people_and_social_networks_table.sql` before code that references the table.
+2. Create the people table with audit columns, indexes, a JSONB `social_networks` column, and same-schema FKs; add the two supporting unique indexes on existing `membership` tables.
 3. Deploy the migration without a data backfill; no existing rows need changing.
 4. Roll back by dropping the new tables and the additive indexes if deployment must be reversed before release.
 5. Run `./mvnw clean compile`, `./mvnw test -Dtest=ArchitectureTest`, and the relevant unit, integration, and module tests.

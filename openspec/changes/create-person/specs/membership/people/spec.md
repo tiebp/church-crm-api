@@ -232,7 +232,7 @@ The system SHALL accept `contactInfo.socialNetwork` as omitted or empty, SHALL a
 
 - **GIVEN** a request that omits `socialNetwork` or supplies an empty map
 - **WHEN** the person is created
-- **THEN** no social-network rows are persisted and the response contains no social-network entries
+- **THEN** no `social_networks` value is persisted and the response contains no social-network entries
 
 #### Scenario: Unknown network code
 
@@ -254,19 +254,19 @@ The system SHALL accept `contactInfo.socialNetwork` as omitted or empty, SHALL a
 
 ### Requirement: Atomic person creation
 
-The system SHALL persist the person and its social-network rows atomically and SHALL leave no partial rows when any validation or lookup fails.
+The system SHALL persist the person, including its social networks, atomically and SHALL leave no partial person data when any validation or lookup fails.
 
 #### Scenario: Successful atomic creation
 
 - **GIVEN** a valid person creation request with social networks
 - **WHEN** the person is created
-- **THEN** exactly one person and exactly the supplied social-network rows are persisted
+- **THEN** exactly one person with exactly the supplied social networks is persisted
 
 #### Scenario: Failure after status lookup leaves no person
 
 - **GIVEN** a request that passes family and status lookup but fails a later validation or persistence step
 - **WHEN** the request is rejected
-- **THEN** no person and no social-network rows are persisted
+- **THEN** no person and no social-network data are persisted
 
 ### Requirement: Person audit
 
@@ -280,19 +280,19 @@ The system SHALL record `createdBy`, `createdAt`, `updatedBy`, and `updatedAt` f
 
 ### Requirement: Person persistence schema
 
-The system SHALL create the `membership.people` table and `membership.person_social_networks` table in Flyway migration `membership/V3__create_people_and_social_networks_table.sql` with UUID identifiers, audit columns, church and family indexes, database-enforced uniqueness for one network code per person, and no cross-schema foreign key.
+The system SHALL create the `membership.people` table in Flyway migration `membership/V3__create_people_and_social_networks_table.sql` with UUID identifiers, audit columns, church and family indexes, a JSONB `social_networks` column, and no cross-schema foreign key. Social networks SHALL be stored as a JSON object keyed by network code on the person row, with no child table.
 
-#### Scenario: Migration creates tables and constraints
+#### Scenario: Migration creates table and constraints
 
-- **GIVEN** a database without the person tables
+- **GIVEN** a database without the person table
 - **WHEN** Flyway runs the person migration
-- **THEN** both tables, UUID primary keys, audit columns, lookup indexes, and the per-person network-code uniqueness constraint exist
+- **THEN** the `membership.people` table, UUID primary key, audit columns, lookup indexes, and JSONB `social_networks` column exist
 
-#### Scenario: Social networks cascade with their person
+#### Scenario: Social networks are stored on the person
 
-- **GIVEN** a person with social-network rows
-- **WHEN** the person row is deleted directly in the database
-- **THEN** the database deletes the person's social-network rows and does not require a cross-schema foreign key
+- **GIVEN** a person with social networks
+- **WHEN** the person is persisted
+- **THEN** the `social_networks` JSONB column contains exactly the supplied code-to-handle entries and no separate social-network table is required
 
 ### Requirement: Error contract
 
