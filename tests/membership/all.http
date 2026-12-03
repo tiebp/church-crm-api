@@ -1,0 +1,80 @@
+### ===== CONFIGURATION =====
+@keycloak_url = http://localhost:8080
+@api_url = http://localhost:8081
+@realm = church-cms
+@client_id = church-cms-ui
+@client_secret = 27074815-E8EF-469A-A183-DE11B802F90B
+### The realm's default user has no ADMIN role; any authenticated user may create a family.
+@username = john.doe
+@password = 12345
+
+### ===== AUTHENTICATION =====
+
+### 1. Get Access Token from Keycloak
+### The church is taken from the JWT organization_id claim; no specific role is required.
+# @name getToken
+POST {{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password
+    &client_id={{client_id}}
+    &client_secret={{client_secret}}
+    &username={{username}}
+    &password={{password}}
+    &scope=email
+
+> {% client.global.set("access_token", response.body.access_token); %}
+
+### ===== CREATE FAMILIES =====
+
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Smith",
+  "address": {
+    "line1": "123 Main Street",
+    "line2": "Suite 100",
+    "city": "Springfield",
+    "state": "Illinois",
+    "country": "United States",
+    "postalCode": "62701"
+  },
+  "weddingDate": "2005-06-18"
+}
+
+> {% client.global.set("family_id", response.body.id); %}
+
+### 4. Create a person with all supported fields (Should return 201)
+### familyName and statusLabel are resolved by the server; audit fields are populated.
+# @name createPersonFull
+POST {{api_url}}/membership/families/{{family_id}}/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": {
+    "firstName": "Jane",
+    "middleName": "Ann",
+    "lastName": "Doe"
+  },
+  "familyRole": "wife",
+  "dateOfBirth": "1985-04-12",
+  "contactInfo": {
+    "cellPhone": "+1 555 0100",
+    "homePhone": "+1 555 0101",
+    "workPhone": "+1 555 0102",
+    "email": "jane.doe@example.com",
+    "socialNetwork": {
+      "facebook": "jane.doe",
+      "instagram": "janedoe"
+    }
+  },
+  "membershipInfo": {
+    "statusCode": "member",
+    "baptismDate": "2000-01-01",
+    "membershipDate": "2010-06-20",
+    "friendDate": "2019-01-01"
+  }
+}
