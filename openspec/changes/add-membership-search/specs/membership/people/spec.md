@@ -1,0 +1,77 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Search people
+The system SHALL allow any authenticated user to search people in the JWT church via `GET /membership/people`, returning a paged `PageResponse` of person list read models. Queries SHALL be church-scoped. The default page size SHALL be 20, the maximum SHALL be 100, and allowed sort fields SHALL be `lastName`, `firstName`, and `createdAt`.
+
+#### Scenario: Default listing
+- **GIVEN** church X has people and no query parameters are supplied
+- **WHEN** an authenticated user for church X calls `GET /membership/people`
+- **THEN** the system returns HTTP 200 with page 0, the default size, people ordered by last name, first name, and id ascending, and total counts for church X only
+
+#### Scenario: Name search
+- **GIVEN** church X has people with matching and non-matching names
+- **WHEN** the user searches with `q`
+- **THEN** the response contains people whose first, middle, or last name contains the query case-insensitively
+
+#### Scenario: Family filter
+- **GIVEN** a family in church X has people
+- **WHEN** the user filters by that `familyId`
+- **THEN** the response contains only people in that family
+
+#### Scenario: Cross-church filter
+- **GIVEN** a family in church Y
+- **WHEN** an authenticated user for church X filters by that family id
+- **THEN** the response is an empty page and no church Y data or counts are disclosed
+
+#### Scenario: Role and status filters
+- **GIVEN** church X has people with different roles and statuses
+- **WHEN** the user filters by `familyRole` or `statusCode`
+- **THEN** the response contains only matching people from church X
+
+#### Scenario: Unknown status filter
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user filters by a status code not configured for church X
+- **THEN** the response is an empty page and no error is raised
+
+#### Scenario: Church isolation
+- **GIVEN** church Y has people matching the query
+- **WHEN** an authenticated user for church X searches
+- **THEN** no church Y person appears in `content` or the total counts
+
+#### Scenario: Unauthenticated request
+- **GIVEN** no valid JWT
+- **WHEN** the user calls `GET /membership/people`
+- **THEN** the system returns HTTP 401
+
+#### Scenario: Invalid paging or sort
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies a negative page, a size outside 1-100, or an unsupported sort field or direction
+- **THEN** the system returns HTTP 400 with a ProblemDetail field error and no person data
+
+#### Scenario: Invalid family role filter
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies a `familyRole` outside `husband`, `wife`, `child`, or `other`
+- **THEN** the system returns HTTP 400 with a field error for `familyRole`
+
+### Requirement: Person list read model
+Person list entries SHALL contain `id`, `name`, `familyId`, `familyName`, `familyRole`, `dateOfBirth`, and `membershipInfo` with `statusCode` and the current `statusLabel`. They SHALL NOT contain `contactInfo`, social-network data, or audit fields; omitting those fields SHALL NOT change audit recording.
+
+#### Scenario: Summary omits heavy and audit fields
+- **GIVEN** a person with contact information, social networks, and audit fields
+- **WHEN** the person appears in a search response
+- **THEN** the entry contains no `contactInfo`, no social-network map, and no `createdBy`, `createdAt`, `updatedBy`, or `updatedAt`
+
+#### Scenario: Resolved family name and status label
+- **GIVEN** a person in a family with an inactive membership status
+- **WHEN** the person appears in a search response
+- **THEN** the entry contains the family's current `familyName` and the status's current `statusLabel`
+
+### Requirement: Paged people response
+People search responses SHALL use a stable page envelope with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
+
+#### Scenario: Envelope metadata
+- **GIVEN** church X has 25 people and the user requests page 0 with size 10
+- **WHEN** the search response is returned
+- **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false
