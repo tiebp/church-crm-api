@@ -7,9 +7,8 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import java.util.UUID;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.hasItems;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -25,23 +24,54 @@ class PersonOpenApiTest {
     private MockMvc mockMvc;
 
     @Test
-    void openApiDocumentContainsOnlyNestedPersonCreation() throws Exception {
+    void openApiDocumentContainsFlatPersonCreationSearchAndDetailRead() throws Exception {
         mockMvc.perform(get("/api-docs"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people'].post").exists())
-                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people'].get").doesNotExist())
-                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people'].put").doesNotExist())
-                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people'].patch").doesNotExist())
-                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people'].delete").doesNotExist())
-                .andExpect(jsonPath("$.paths['/people/{id}']").doesNotExist())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto").exists())
+                .andExpect(jsonPath("$.paths['/membership/people'].post").exists())
+                .andExpect(jsonPath("$.paths['/membership/people'].get").exists())
+                .andExpect(jsonPath("$.paths['/membership/people'].put").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people'].patch").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people'].delete").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people'].get.parameters[*].name",
+                        hasItems("name", "familyId", "familyRole", "statusCode", "page", "pageSize", "sort")))
+                .andExpect(jsonPath("$.paths['/membership/people'].get.parameters[?(@.name == 'name')].description",
+                        hasItem("Case-insensitive first, middle, or last name fragment")))
+                .andExpect(jsonPath("$.paths['/membership/people'].get.parameters[?(@.name == 'familyRole')].description",
+                        hasItem("Family role filter: husband, wife, child, or other")))
+                .andExpect(jsonPath("$.paths['/membership/people'].get.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/membership/people'].get.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/membership/people'].get.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/membership/people/{id}'].get").exists())
+                .andExpect(jsonPath("$.paths['/membership/people/{id}'].post").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people/{id}'].put").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people/{id}'].patch").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/people/{id}'].delete").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/families/{familyId}/people']").doesNotExist())
+                .andExpect(jsonPath("$.paths['/people/{id}']").doesNotExist());
+    }
+
+    @Test
+    void openApiWriteContractUsesPostDtosWithoutServerControlledFields() throws Exception {
+        mockMvc.perform(get("/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.familyId").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.name").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.familyRole").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.dateOfBirth").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.contactInfo").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.membershipInfo").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.churchId").doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.PostPersonMembershipInfoDto.properties.statusLabel")
+                        .doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.CreatePersonDto").doesNotExist());
+    }
+
+    @Test
+    void openApiReadContractDocumentsPersonDtoAndResolvedFields() throws Exception {
+        mockMvc.perform(get("/api-docs"))
+                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.components.schemas.PersonDto").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.name").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.familyRole").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.dateOfBirth").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.contactInfo").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.membershipInfo").exists())
-                .andExpect(jsonPath("$.components.schemas.CreatePersonDto.properties.churchId").doesNotExist())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.id").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.churchId").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.familyId").exists())
@@ -54,16 +84,46 @@ class PersonOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.createdBy").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.createdAt").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.updatedBy").exists())
-                .andExpect(jsonPath("$.components.schemas.PersonDto.properties.updatedAt").exists());
+                .andExpect(jsonPath("$.components.schemas.PersonDto.properties.updatedAt").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonMembershipInfoDto.properties.statusLabel")
+                        .exists());
     }
 
     @Test
-    void noPersonReadRouteIsDocumentedOrServed() throws Exception {
-        var result = mockMvc.perform(get("/people/" + UUID.randomUUID()))
-                .andExpect(status().isNotFound())
-                .andReturn();
-
-        assertThat(result.getResponse().getStatus()).isNotEqualTo(403);
-        assertThat(result.getResponse().getContentAsString()).doesNotContain("Doe");
+    void openApiReadContractDocumentsPersonListItemWithoutDetailFields() throws Exception {
+        mockMvc.perform(get("/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.id").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.name").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyId").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyName").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyRole").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.dateOfBirth").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.membershipInfo").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.contactInfo")
+                        .doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.createdBy")
+                        .doesNotExist())
+                .andExpect(jsonPath("$.components.schemas.PersonListMembershipInfoDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListMembershipInfoDto.properties.statusCode")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListMembershipInfoDto.properties.statusLabel")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.content")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.page")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.size")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.totalElements")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.totalPages")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.first")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.PageResponsePersonListItemDto.properties.last")
+                        .exists());
     }
 }

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Search people
-The system SHALL allow any authenticated user to search people in the JWT church via `GET /membership/people`, returning a paged `PageResponse` of person list read models. Queries SHALL be church-scoped. The default page size SHALL be 20, the maximum SHALL be 100, and allowed sort fields SHALL be `lastName`, `firstName`, and `createdAt`.
+The system SHALL allow any authenticated user to search people in the JWT church via `GET /membership/people`, returning a paged `PageResponse` of person list read models. Queries SHALL be church-scoped. Requests use one-based `page` and `pageSize` parameters. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
 
 #### Scenario: Default listing
 - **GIVEN** church X has people and no query parameters are supplied
@@ -12,7 +12,7 @@ The system SHALL allow any authenticated user to search people in the JWT church
 
 #### Scenario: Name search
 - **GIVEN** church X has people with matching and non-matching names
-- **WHEN** the user searches with `q`
+- **WHEN** the user searches with `name`
 - **THEN** the response contains people whose first, middle, or last name contains the query case-insensitively
 
 #### Scenario: Family filter
@@ -45,10 +45,15 @@ The system SHALL allow any authenticated user to search people in the JWT church
 - **WHEN** the user calls `GET /membership/people`
 - **THEN** the system returns HTTP 401
 
-#### Scenario: Invalid paging or sort
+#### Scenario: Paging normalization
 - **GIVEN** an authenticated user for church X
-- **WHEN** the user supplies a negative page, a size outside 1-100, or an unsupported sort field or direction
-- **THEN** the system returns HTTP 400 with a ProblemDetail field error and no person data
+- **WHEN** the user supplies a page below 1, a `pageSize` outside 1-100, or a non-numeric paging value
+- **THEN** the system returns HTTP 200 using the configured first page, default size, or maximum size and no error
+
+#### Scenario: Invalid sort
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies an unsupported sort field or direction
+- **THEN** the system returns HTTP 400 with a ProblemDetail `allowedFields` response and no person data
 
 #### Scenario: Invalid family role filter
 - **GIVEN** an authenticated user for church X
@@ -72,6 +77,6 @@ Person list entries SHALL contain `id`, `name`, `familyId`, `familyName`, `famil
 People search responses SHALL use a stable page envelope with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
 
 #### Scenario: Envelope metadata
-- **GIVEN** church X has 25 people and the user requests page 0 with size 10
+- **GIVEN** church X has 25 people and the user requests page 1 with pageSize 10
 - **WHEN** the search response is returned
 - **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false

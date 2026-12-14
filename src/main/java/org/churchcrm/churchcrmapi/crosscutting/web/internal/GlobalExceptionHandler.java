@@ -2,12 +2,9 @@ package org.churchcrm.churchcrmapi.crosscutting.web.internal;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import lombok.extern.slf4j.Slf4j;
+import org.churchcrm.churchcrmapi.crosscutting.web.*;
 import tools.jackson.core.JacksonException;
 import org.churchcrm.churchcrmapi.crosscutting.security.UnauthorizedException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ForbiddenException;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -174,6 +171,27 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problemDetail.setType(URI.create("about:blank"));
         problemDetail.setProperty("timestamp", Instant.now());
         
+        return problemDetail;
+    }
+
+    @ExceptionHandler(InvalidSortException.class)
+    public ProblemDetail handleUnauthorizedException(InvalidSortException ex, WebRequest request) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                ex.getMessage()
+        );
+
+        problemDetail.setTitle("Invalid Sort Parameter");
+        problemDetail.setType(URI.create("about:blank"));
+
+        String path = request.getDescription(false).replace("uri=", "");
+        problemDetail.setInstance(URI.create(path));
+        problemDetail.setProperty("timestamp", Instant.now());
+
+        if (ex.getAllowedFields() != null && !ex.getAllowedFields().isEmpty()) {
+            problemDetail.setProperty("allowedFields", ex.getAllowedFields());
+        }
+
         return problemDetail;
     }
 

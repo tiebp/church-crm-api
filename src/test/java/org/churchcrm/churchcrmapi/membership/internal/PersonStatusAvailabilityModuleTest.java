@@ -1,8 +1,15 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
-import org.churchcrm.churchcrmapi.membership.CreatePersonDto;
-import org.churchcrm.churchcrmapi.membership.PersonMembershipInfoDto;
-import org.churchcrm.churchcrmapi.membership.PersonNameDto;
+import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.Family;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
+import org.churchcrm.churchcrmapi.membership.internal.people.PersonService;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
 import org.churchcrm.churchcrmapi.utils.TestAuditingConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +43,7 @@ class PersonStatusAvailabilityModuleTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe");
 
-        var result = personService.create(person("guest"), familyId, churchId);
+        var result = personService.create(person(familyId, "guest"), churchId);
 
         assertThat(result.membershipInfo().statusCode()).isEqualTo("guest");
         assertThat(result.membershipInfo().statusLabel()).isEqualTo("Guest");
@@ -55,8 +62,8 @@ class PersonStatusAvailabilityModuleTest {
         seeder.seed(churchId);
         assertThat(membershipStatusRepository.findByChurchIdOrderBySortOrderAsc(churchId)).hasSize(6);
 
-        var first = personService.create(person("member"), familyId, churchId);
-        var second = personService.create(person("guest"), familyId, churchId);
+        var first = personService.create(person(familyId, "member"), churchId);
+        var second = personService.create(person(familyId, "guest"), churchId);
 
         assertThat(first.membershipInfo().statusLabel()).isEqualTo("Member");
         assertThat(second.membershipInfo().statusLabel()).isEqualTo("Guest");
@@ -85,12 +92,13 @@ class PersonStatusAvailabilityModuleTest {
         return familyRepository.saveAndFlush(family).getId();
     }
 
-    private CreatePersonDto person(String statusCode) {
-        return new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+    private PostPersonDto person(UUID familyId, String statusCode) {
+        return new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
                 null,
-                new PersonMembershipInfoDto(statusCode, null, null, null));
+                new PostPersonMembershipInfoDto(statusCode, null, null, null));
     }
 }

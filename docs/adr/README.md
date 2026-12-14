@@ -51,6 +51,7 @@ template:
 | [0015](0015-openapi-documentation.md) | Document the API with SpringDoc OpenAPI and bearer JWT | Accepted | API |
 | [0016](0016-testing-strategy.md) | Test at four levels: unit, integration, module, architecture | Accepted | Quality |
 | [0017](0017-build-and-delivery.md) | Deliver with Maven, Docker, GitHub Actions, and Terraform | Accepted | Delivery |
+| [0018](0018-separate-write-and-read-dtos.md) | Separate write and read DTOs | Accepted | API |
 
 ## How to add a decision
 
@@ -68,7 +69,8 @@ so they are not lost; promote one to an ADR when it is addressed.
 
 - **CORS** for the `church-cms-ui` client (currently no CORS configuration).
 - **Health and observability**: no Spring Boot Actuator or metrics endpoint.
-- **Pagination and list endpoints**: only create/get-by-id exist today.
+- **Pagination for remaining list endpoints**: family/person search is paged;
+  identity and membership-status listings are still simple/unpaged.
 - **Event reliability**: no explicit retry policy, dead-letter handling, or
   externalization for `ChurchCreated`/`UserCreated`.
 - **Secret management**: default secrets are committed in `.env`,

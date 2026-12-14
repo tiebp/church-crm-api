@@ -2,9 +2,13 @@ package org.churchcrm.churchcrmapi.membership.internal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
-import org.churchcrm.churchcrmapi.membership.CreateFamilyDto;
-import org.churchcrm.churchcrmapi.membership.FamilyAddressDto;
+import jakarta.persistence.EntityManager;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
+import org.churchcrm.churchcrmapi.membership.PostFamilyAddressDto;
+import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
+import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,7 +30,6 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,6 +46,15 @@ class FamilyControllerIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private PersonRepository personRepository;
+
+    @Autowired
+    private MembershipStatusRepository membershipStatusRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -62,6 +74,7 @@ class FamilyControllerIntegrationTest {
                 .andExpect(jsonPath("$.name").value("Doe"))
                 .andExpect(jsonPath("$.address").value(nullValue()))
                 .andExpect(jsonPath("$.weddingDate").value(nullValue()))
+                .andExpect(jsonPath("$.people").isEmpty())
                 .andExpect(jsonPath("$.createdBy").value("user"))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
                 .andExpect(jsonPath("$.updatedBy").value("user"))
@@ -77,9 +90,9 @@ class FamilyControllerIntegrationTest {
     @Test
     void createWithFullAddressAndWeddingDateReturnsStoredValues() throws Exception {
         UUID churchId = UUID.randomUUID();
-        var dto = new CreateFamilyDto(
+        var dto = new PostFamilyDto(
                 "Doe",
-                new FamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"),
+                new PostFamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"),
                 LocalDate.of(2005, 6, 18));
 
         mockMvc.perform(post("/membership/families")
@@ -159,7 +172,7 @@ class FamilyControllerIntegrationTest {
         mockMvc.perform(post("/membership/families")
                         .with(user(UUID.randomUUID()))
                         .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(new CreateFamilyDto(name, null, null))))
+                        .content(objectMapper.writeValueAsString(new PostFamilyDto(name, null, null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.name").exists());
     }
@@ -170,7 +183,7 @@ class FamilyControllerIntegrationTest {
                         .with(user(UUID.randomUUID()))
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(
-                                new CreateFamilyDto("a".repeat(201), null, null))))
+                                new PostFamilyDto("a".repeat(201), null, null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.name").exists());
     }
@@ -326,7 +339,65 @@ class FamilyControllerIntegrationTest {
     }
 
     @Test
-    void getFamilyRouteReturnsNoFamilyDataAndIsNotForbidden() throws Exception {
+    void getReturnsFamilyWithEmptyRosterAndAudit() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID id = create(churchId, """
+                {"name":"Doe","weddingDate":"2005-06-18"}
+                """);
+
+        mockMvc.perform(get("/membership/families/" + id)
+                        .with(user(churchId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.churchId").value(churchId.toString()))
+                .andExpect(jsonPath("$.name").value("Doe"))
+                .andExpect(jsonPath("$.weddingDate").value("2005-06-18"))
+                .andExpect(jsonPath("$.people").isEmpty())
+                .andExpect(jsonPath("$.createdBy").value("user"))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.updatedBy").value("user"))
+                .andExpect(jsonPath("$.updatedAt").isNotEmpty());
+    }
+
+    @Test
+    void getReturnsRosterOrderedByRoleThenNameWithResolvedLabels() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = create(churchId, """
+                {"name":"Doe Family"}
+                """);
+        createStatus(churchId, "member", "Member");
+        createStatus(churchId, "guest", "Guest");
+        createStatus(churchId, "retired", "Retired");
+
+        UUID otherId = savePerson(churchId, familyId, "other", "Bob", "Smith", "retired");
+        UUID childZoeId = savePerson(churchId, familyId, "child", "Zoe", "Zed", "member");
+        UUID wifeId = savePerson(churchId, familyId, "wife", "Jane", "Doe", "guest");
+        UUID husbandId = savePerson(churchId, familyId, "husband", "John", "Doe", "member");
+        UUID childAmyId = savePerson(churchId, familyId, "child", "Amy", "Doe", "member");
+        entityManager.clear();
+
+        mockMvc.perform(get("/membership/families/" + familyId)
+                        .with(user(churchId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.people[0].id").value(husbandId.toString()))
+                .andExpect(jsonPath("$.people[0].familyName").value("Doe Family"))
+                .andExpect(jsonPath("$.people[0].membershipInfo.statusLabel").value("Member"))
+                .andExpect(jsonPath("$.people[1].id").value(wifeId.toString()))
+                .andExpect(jsonPath("$.people[1].membershipInfo.statusLabel").value("Guest"))
+                .andExpect(jsonPath("$.people[2].id").value(childAmyId.toString()))
+                .andExpect(jsonPath("$.people[3].id").value(childZoeId.toString()))
+                .andExpect(jsonPath("$.people[4].id").value(otherId.toString()))
+                .andExpect(jsonPath("$.people[4].membershipInfo.statusLabel").value("Retired"));
+    }
+
+    @Test
+    void getWithoutJwtReturnsUnauthorized() throws Exception {
+        mockMvc.perform(get("/membership/families/" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getReturnsNotFoundForFamilyInAnotherChurch() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID id = create(churchId, """
                 {"name":"Doe"}
@@ -337,6 +408,13 @@ class FamilyControllerIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.containsString("Doe"))));
+    }
+
+    @Test
+    void getReturnsNotFoundForMissingFamily() throws Exception {
+        mockMvc.perform(get("/membership/families/" + UUID.randomUUID())
+                        .with(user(UUID.randomUUID())))
+                .andExpect(status().isNotFound());
     }
 
     private RequestPostProcessor user(UUID churchId) {
@@ -353,6 +431,33 @@ class FamilyControllerIntegrationTest {
 
         return objectMapper.readValue(
                 response.getResponse().getContentAsString(), FamilyDto.class).id();
+    }
+
+    private UUID savePerson(
+            UUID churchId,
+            UUID familyId,
+            String familyRole,
+            String firstName,
+            String lastName,
+            String statusCode) {
+        Person person = new Person();
+        person.setChurchId(churchId);
+        person.setFamilyId(familyId);
+        person.setName(new PersonName(firstName, null, lastName));
+        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
+        return personRepository.saveAndFlush(person).getId();
+    }
+
+    private void createStatus(UUID churchId, String code, String label) {
+        MembershipStatus status = new MembershipStatus();
+        status.setChurchId(churchId);
+        status.setCode(code);
+        status.setLabel(label);
+        status.setSortOrder(0);
+        status.setIsDefault(false);
+        status.setActive(true);
+        membershipStatusRepository.saveAndFlush(status);
     }
 
     private long familyCount(UUID churchId) {

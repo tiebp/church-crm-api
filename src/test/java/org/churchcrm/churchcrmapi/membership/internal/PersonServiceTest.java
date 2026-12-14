@@ -1,23 +1,41 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
+import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
-import org.churchcrm.churchcrmapi.membership.CreatePersonDto;
-import org.churchcrm.churchcrmapi.membership.PersonContactInfoDto;
-import org.churchcrm.churchcrmapi.membership.PersonMembershipInfoDto;
+import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PersonNameDto;
+import org.churchcrm.churchcrmapi.membership.PersonSearchFilter;
+import org.churchcrm.churchcrmapi.membership.PostPersonContactInfoDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
+import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.Family;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
+import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -49,6 +67,9 @@ class PersonServiceTest {
     @Spy
     private PersonMapper mapper = new PersonMapperImpl();
 
+    @Spy
+    private PersonSortResolver personSortResolver = new PersonSortResolver();
+
     @InjectMocks
     private PersonService service;
 
@@ -60,16 +81,16 @@ class PersonServiceTest {
         arrangeSuccessfulLookups(churchId, familyId);
         arrangeSavedPerson(personId);
 
-        var dto = validPerson();
+        var dto = validPerson(familyId);
 
-        var result = service.create(dto, familyId, churchId);
+        var result = service.create(dto, churchId);
 
         assertThat(result.id()).isEqualTo(personId);
         assertThat(result.churchId()).isEqualTo(churchId);
         assertThat(result.familyId()).isEqualTo(familyId);
         assertThat(result.familyName()).isEqualTo("Doe Family");
         assertThat(result.name()).isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
-        assertThat(result.familyRole()).isEqualTo("wife");
+        assertThat(result.familyRole()).isEqualTo(FamilyRoleDto.WIFE);
         assertThat(result.dateOfBirth()).isEqualTo(LocalDate.of(1985, 4, 12));
         assertThat(result.contactInfo().cellPhone()).isEqualTo("+1 555 0100");
         assertThat(result.contactInfo().socialNetwork())
@@ -84,7 +105,7 @@ class PersonServiceTest {
 
         InOrder order = inOrder(statusSeeder, familyRepository, membershipStatusRepository, repository);
         order.verify(statusSeeder).seed(churchId);
-        order.verify(familyRepository).findById(familyId);
+        order.verify(familyRepository).findByChurchIdAndId(churchId, familyId);
         order.verify(membershipStatusRepository).findByChurchIdAndCodeAndActiveTrue(churchId, "member");
         order.verify(repository).saveAndFlush(any(Person.class));
     }
@@ -96,7 +117,7 @@ class PersonServiceTest {
         arrangeSuccessfulLookups(churchId, familyId);
         arrangeSavedPerson(UUID.randomUUID());
 
-        service.create(validPerson(), familyId, churchId);
+        service.create(validPerson(familyId), churchId);
 
         ArgumentCaptor<Person> captor = ArgumentCaptor.forClass(Person.class);
         verify(repository).saveAndFlush(captor.capture());
@@ -113,14 +134,15 @@ class PersonServiceTest {
         arrangeSuccessfulLookups(churchId, familyId);
         arrangeSavedPerson(UUID.randomUUID());
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
                 null,
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        var result = service.create(dto, familyId, churchId);
+        var result = service.create(dto, churchId);
 
         assertThat(result.dateOfBirth()).isNull();
         assertThat(result.contactInfo()).isNull();
@@ -136,14 +158,15 @@ class PersonServiceTest {
         arrangeSuccessfulLookups(churchId, familyId);
         arrangeSavedPerson(UUID.randomUUID());
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto("   ", "  ", "  Doe  "),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto("   ", "  ", "  Doe  "),
+                FamilyRoleDto.OTHER,
                 null,
-                new PersonContactInfoDto("   ", "", " ", "  ", null),
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonContactInfoDto("   ", "", " ", "  ", null),
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        var result = service.create(dto, familyId, churchId);
+        var result = service.create(dto, churchId);
 
         assertThat(result.name().firstName()).isNull();
         assertThat(result.name().middleName()).isNull();
@@ -155,6 +178,25 @@ class PersonServiceTest {
     }
 
     @Test
+    void createRejectsMissingFamilyIdAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        var dto = new PostPersonDto(
+                null,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
+                null,
+                null,
+                new PostPersonMembershipInfoDto("member", null, null, null));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(ValidationException.class)
+                .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
+                        .containsKey("familyId"));
+
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+    }
+
+    @Test
     void createRejectsUnknownStatusAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
@@ -162,14 +204,15 @@ class PersonServiceTest {
         when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "unknown"))
                 .thenReturn(Optional.empty());
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
                 null,
-                new PersonMembershipInfoDto("unknown", null, null, null));
+                new PostPersonMembershipInfoDto("unknown", null, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.statusCode"));
@@ -185,14 +228,15 @@ class PersonServiceTest {
         when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "member"))
                 .thenReturn(Optional.empty());
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
                 null,
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.statusCode"));
@@ -206,14 +250,15 @@ class PersonServiceTest {
         UUID familyId = UUID.randomUUID();
         arrangeSuccessfulLookups(churchId, familyId);
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 LocalDate.now().plusDays(1),
                 null,
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("dateOfBirth"));
@@ -228,14 +273,15 @@ class PersonServiceTest {
         arrangeSuccessfulLookups(churchId, familyId);
         LocalDate future = LocalDate.now().plusDays(1);
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
                 null,
-                new PersonMembershipInfoDto("member", future, null, null));
+                new PostPersonMembershipInfoDto("member", future, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.baptismDate"));
@@ -249,14 +295,15 @@ class PersonServiceTest {
         UUID familyId = UUID.randomUUID();
         arrangeSuccessfulLookups(churchId, familyId);
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
-                new PersonContactInfoDto(null, null, null, null, Map.of("myspace", "jane.doe")),
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonContactInfoDto(null, null, null, null, Map.of("myspace", "jane.doe")),
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
@@ -270,14 +317,15 @@ class PersonServiceTest {
         UUID familyId = UUID.randomUUID();
         arrangeSuccessfulLookups(churchId, familyId);
 
-        var dto = new CreatePersonDto(
-                new PersonNameDto(null, null, "Doe"),
-                "other",
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
                 null,
-                new PersonContactInfoDto(null, null, null, null, Map.of("facebook", "   ")),
-                new PersonMembershipInfoDto("member", null, null, null));
+                new PostPersonContactInfoDto(null, null, null, null, Map.of("facebook", "   ")),
+                new PostPersonMembershipInfoDto("member", null, null, null));
 
-        assertThatThrownBy(() -> service.create(dto, familyId, churchId))
+        assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ValidationException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
@@ -288,11 +336,10 @@ class PersonServiceTest {
     @Test
     void createReturnsNotFoundForFamilyInAnotherChurchAndPersistsNothing() {
         UUID churchX = UUID.randomUUID();
-        UUID churchY = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeFamily(churchY, familyId);
+        when(familyRepository.findByChurchIdAndId(churchX, familyId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(validPerson(), familyId, churchX))
+        assertThatThrownBy(() -> service.create(validPerson(familyId), churchX))
                 .isInstanceOf(NotFoundException.class);
 
         verifyNoInteractions(repository, membershipStatusRepository);
@@ -302,31 +349,281 @@ class PersonServiceTest {
     void createReturnsNotFoundForMissingFamilyAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(familyRepository.findById(familyId)).thenReturn(Optional.empty());
+        when(familyRepository.findByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.create(validPerson(), familyId, churchId))
+        assertThatThrownBy(() -> service.create(validPerson(familyId), churchId))
                 .isInstanceOf(NotFoundException.class);
 
         verifyNoInteractions(repository, membershipStatusRepository);
     }
 
+    @Test
+    void getByIdReturnsPersonWithResolvedFamilyNameAndStatusLabel() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        Person person = person(churchId, familyId, personId, "member");
+        when(repository.findByChurchIdAndId(churchId, personId)).thenReturn(Optional.of(person));
+        when(familyRepository.findByChurchIdAndId(churchId, familyId))
+                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "member"))
+                .thenReturn(Optional.of(status("member", "Member")));
+
+        var result = service.getById(personId, churchId);
+
+        assertThat(result.id()).isEqualTo(personId);
+        assertThat(result.familyId()).isEqualTo(familyId);
+        assertThat(result.familyName()).isEqualTo("Doe Family");
+        assertThat(result.membershipInfo().statusCode()).isEqualTo("member");
+        assertThat(result.membershipInfo().statusLabel()).isEqualTo("Member");
+    }
+
+    @Test
+    void getByIdResolvesInactiveStatusLabels() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchId, personId))
+                .thenReturn(Optional.of(person(churchId, familyId, personId, "retired")));
+        when(familyRepository.findByChurchIdAndId(churchId, familyId))
+                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+        MembershipStatus inactive = status("retired", "Retired");
+        inactive.setActive(false);
+        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "retired"))
+                .thenReturn(Optional.of(inactive));
+
+        var result = service.getById(personId, churchId);
+
+        assertThat(result.membershipInfo().statusLabel()).isEqualTo("Retired");
+    }
+
+    @Test
+    void getByIdReturnsNullLabelWhenStatusIsNotConfigured() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchId, personId))
+                .thenReturn(Optional.of(person(churchId, familyId, personId, "missing")));
+        when(familyRepository.findByChurchIdAndId(churchId, familyId))
+                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "missing"))
+                .thenReturn(Optional.empty());
+
+        var result = service.getById(personId, churchId);
+
+        assertThat(result.membershipInfo().statusLabel()).isNull();
+    }
+
+    @Test
+    void getByIdReturnsNullFamilyNameWhenFamilyIsMissing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchId, personId))
+                .thenReturn(Optional.of(person(churchId, familyId, personId, "member")));
+        when(familyRepository.findByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
+        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "member"))
+                .thenReturn(Optional.of(status("member", "Member")));
+
+        var result = service.getById(personId, churchId);
+
+        assertThat(result.familyName()).isNull();
+    }
+
+    @Test
+    void getByIdReturnsNotFoundForMissingPerson() {
+        UUID churchId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchId, personId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getById(personId, churchId))
+                .isInstanceOf(PersonNotFoundException.class);
+
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
+    }
+
+    @Test
+    void getByIdReturnsNotFoundForPersonInAnotherChurch() {
+        UUID churchX = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchX, personId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.getById(personId, churchX))
+                .isInstanceOf(PersonNotFoundException.class);
+
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
+    }
+
+    @Test
+    void searchReturnsPageWithJoinedFamilyAndStatusLabels() {
+        UUID churchId = UUID.randomUUID();
+        UUID doeFamilyId = UUID.randomUUID();
+        UUID smithFamilyId = UUID.randomUUID();
+        Person jane = person(churchId, doeFamilyId, UUID.randomUUID(), "member");
+        jane.setName(new PersonName("Jane", "Ann", "Doe"));
+        jane.setFamilyRole(FamilyRole.WIFE);
+        jane.setFamily(family(churchId, doeFamilyId, "Doe Family"));
+        jane.setMembershipStatus(status("member", "Member"));
+        Person john = person(churchId, smithFamilyId, UUID.randomUUID(), "guest");
+        john.setName(new PersonName("John", null, "Smith"));
+        john.setFamilyRole(FamilyRole.HUSBAND);
+        john.setFamily(family(churchId, smithFamilyId, "Smith Family"));
+        john.setMembershipStatus(status("guest", "Guest"));
+
+        Page<Person> page = new PageImpl<>(
+                List.of(jane, john),
+                PageRequest.of(0, 20),
+                2);
+        when(repository.findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                any(Pageable.class))).thenReturn(page);
+
+        var result = service.search(
+                new PersonSearchFilter("  ", null, null, null),
+                PageRequest.of(0, 20),
+                churchId);
+
+        assertThat(result.content()).hasSize(2);
+        assertThat(result.content().getFirst().id()).isEqualTo(jane.getId());
+        assertThat(result.content().getFirst().familyId()).isEqualTo(doeFamilyId);
+        assertThat(result.content().getFirst().familyName()).isEqualTo("Doe Family");
+        assertThat(result.content().getFirst().name())
+                .isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
+        assertThat(result.content().getFirst().familyRole()).isEqualTo(FamilyRoleDto.WIFE);
+        assertThat(result.content().getFirst().membershipInfo().statusCode()).isEqualTo("member");
+        assertThat(result.content().getFirst().membershipInfo().statusLabel()).isEqualTo("Member");
+        assertThat(result.content().get(1).familyName()).isEqualTo("Smith Family");
+        assertThat(result.content().get(1).membershipInfo().statusLabel()).isEqualTo("Guest");
+        assertThat(result.page()).isZero();
+        assertThat(result.size()).isEqualTo(20);
+        assertThat(result.totalElements()).isEqualTo(2);
+        assertThat(result.totalPages()).isEqualTo(1);
+        assertThat(result.first()).isTrue();
+        assertThat(result.last()).isTrue();
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort()).isEqualTo(
+                Sort.by(Sort.Order.asc("audit.updatedAt")));
+    }
+
+    @Test
+    void searchResolvesInactiveStatusLabels() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        Person person = person(churchId, familyId, UUID.randomUUID(), "retired");
+        person.setFamily(family(churchId, familyId, "Doe Family"));
+        MembershipStatus retired = status("retired", "Retired");
+        retired.setActive(false);
+        person.setMembershipStatus(retired);
+        when(repository.findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                any(Pageable.class))).thenReturn(new PageImpl<>(
+                List.of(person),
+                PageRequest.of(0, 20),
+                1));
+
+        var result = service.search(
+                new PersonSearchFilter(null, null, null, null),
+                PageRequest.of(0, 20, Sort.by("name").ascending()),
+                churchId);
+
+        assertThat(result.content().getFirst().membershipInfo().statusLabel()).isEqualTo("Retired");
+    }
+
+    @Test
+    void searchReturnsEmptyPageWithoutFollowUpLookups() {
+        UUID churchId = UUID.randomUUID();
+        when(repository.findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                any(Pageable.class))).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+        var result = service.search(
+                new PersonSearchFilter("missing", null, null, "unknown"),
+                PageRequest.of(0, 20),
+                churchId);
+
+        assertThat(result.content()).isEmpty();
+        assertThat(result.totalElements()).isZero();
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
+    }
+
+    @Test
+    void searchMapsNameDescendingSortToEntityPaths() {
+        UUID churchId = UUID.randomUUID();
+        when(repository.findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                any(Pageable.class))).thenReturn(Page.empty(PageRequest.of(0, 20)));
+
+        service.search(
+                new PersonSearchFilter(null, null, null, null),
+                PageRequest.of(0, 20, Sort.by("name").descending()),
+                churchId);
+
+        ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findAll(
+                ArgumentMatchers.<Specification<Person>>any(),
+                pageableCaptor.capture());
+        assertThat(pageableCaptor.getValue().getSort()).isEqualTo(Sort.by(
+                Sort.Order.desc("name.lastName"),
+                Sort.Order.desc("name.firstName"),
+                Sort.Order.asc("audit.updatedAt")));
+    }
+
+    @Test
+    void searchRejectsInvalidSortBeforeQuerying() {
+        UUID churchId = UUID.randomUUID();
+
+        assertThatThrownBy(() -> service.search(
+                new PersonSearchFilter(null, null, null, null),
+                PageRequest.of(0, 20, Sort.by("churchId")),
+                churchId))
+                .isInstanceOf(InvalidSortException.class)
+                .satisfies(ex -> assertThat(((InvalidSortException) ex).getAllowedFields())
+                        .contains("name"));
+
+        verifyNoInteractions(repository);
+    }
+
     private void arrangeSuccessfulLookups(UUID churchId, UUID familyId) {
         when(statusSeeder.seed(churchId)).thenReturn(6);
         arrangeFamily(churchId, familyId);
-        MembershipStatus status = new MembershipStatus();
-        status.setChurchId(churchId);
-        status.setCode("member");
-        status.setLabel("Member");
         when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "member"))
-                .thenReturn(Optional.of(status));
+                .thenReturn(Optional.of(status("member", "Member")));
     }
 
     private void arrangeFamily(UUID churchId, UUID familyId) {
+        when(familyRepository.findByChurchIdAndId(churchId, familyId))
+                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+    }
+
+    private Family family(UUID churchId, UUID familyId, String name) {
         Family family = new Family();
         family.setId(familyId);
         family.setChurchId(churchId);
-        family.setName("Doe Family");
-        when(familyRepository.findById(familyId)).thenReturn(Optional.of(family));
+        family.setName(name);
+        return family;
+    }
+
+    private MembershipStatus status(String code, String label) {
+        MembershipStatus status = new MembershipStatus();
+        status.setCode(code);
+        status.setLabel(label);
+        status.setActive(true);
+        return status;
+    }
+
+    private Person person(UUID churchId, UUID familyId, UUID personId, String statusCode) {
+        Person person = new Person();
+        person.setId(personId);
+        person.setChurchId(churchId);
+        person.setFamilyId(familyId);
+        person.setName(new PersonName("Jane", "Ann", "Doe"));
+        person.setFamilyRole(FamilyRole.WIFE);
+        person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
+        return person;
     }
 
     private void arrangeSavedPerson(UUID personId) {
@@ -343,15 +640,16 @@ class PersonServiceTest {
         });
     }
 
-    private CreatePersonDto validPerson() {
-        return new CreatePersonDto(
-                new PersonNameDto("Jane", "Ann", "Doe"),
-                "wife",
+    private PostPersonDto validPerson(UUID familyId) {
+        return new PostPersonDto(
+                familyId,
+                new PostPersonNameDto("Jane", "Ann", "Doe"),
+                FamilyRoleDto.WIFE,
                 LocalDate.of(1985, 4, 12),
-                new PersonContactInfoDto(
+                new PostPersonContactInfoDto(
                         "+1 555 0100", null, null, "jane.doe@example.com",
                         Map.of("facebook", "jane.doe", "instagram", "janedoe")),
-                new PersonMembershipInfoDto(
+                new PostPersonMembershipInfoDto(
                         "member",
                         LocalDate.of(2000, 1, 1),
                         LocalDate.of(2010, 6, 20),

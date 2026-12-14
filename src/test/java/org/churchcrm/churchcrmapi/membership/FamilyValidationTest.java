@@ -37,30 +37,30 @@ class FamilyValidationTest {
 
     @Test
     void minimalRequestHasNoViolations() {
-        var dto = new CreateFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null);
 
         assertThat(validator.validate(dto)).isEmpty();
     }
 
     @Test
     void completeRequestHasNoViolations() {
-        var address = new FamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701");
-        var dto = new CreateFamilyDto("Doe", address, LocalDate.of(2005, 6, 18));
+        var address = new PostFamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701");
+        var dto = new PostFamilyDto("Doe", address, LocalDate.of(2005, 6, 18));
 
         assertThat(validator.validate(dto)).isEmpty();
     }
 
     @Test
     void nameIsTrimmed() {
-        var dto = new CreateFamilyDto("  Doe  ", null, null);
+        var dto = new PostFamilyDto("  Doe  ", null, null);
 
         assertThat(dto.name()).isEqualTo("Doe");
     }
 
     @Test
     void nameLengthIsValidatedAfterTrimming() {
-        var valid = new CreateFamilyDto("  abc  ", null, null);
-        var tooShort = new CreateFamilyDto("  ab  ", null, null);
+        var valid = new PostFamilyDto("  abc  ", null, null);
+        var tooShort = new PostFamilyDto("  ab  ", null, null);
 
         assertThat(validator.validate(valid)).isEmpty();
         assertThat(validator.validate(tooShort))
@@ -70,7 +70,7 @@ class FamilyValidationTest {
 
     @Test
     void nameLongerThanTwoHundredCharactersIsRejected() {
-        var dto = new CreateFamilyDto("a".repeat(201), null, null);
+        var dto = new PostFamilyDto("a".repeat(201), null, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -80,7 +80,7 @@ class FamilyValidationTest {
     @ParameterizedTest
     @ValueSource(strings = {"", "   "})
     void blankNameIsRejected(String name) {
-        var dto = new CreateFamilyDto(name, null, null);
+        var dto = new PostFamilyDto(name, null, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -89,7 +89,7 @@ class FamilyValidationTest {
 
     @Test
     void nullNameIsRejected() {
-        var dto = new CreateFamilyDto(null, null, null);
+        var dto = new PostFamilyDto(null, null, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -98,16 +98,16 @@ class FamilyValidationTest {
 
     @Test
     void omittedOptionalAddressFieldsAreValid() {
-        var address = new FamilyAddressDto("123 Main Street", null, "Springfield", null, null, null);
-        var dto = new CreateFamilyDto("Doe", address, null);
+        var address = new PostFamilyAddressDto("123 Main Street", null, "Springfield", null, null, null);
+        var dto = new PostFamilyDto("Doe", address, null);
 
         assertThat(validator.validate(dto)).isEmpty();
     }
 
     @Test
     void blankOptionalAddressFieldsAreNormalizedToNullAndValid() {
-        var address = new FamilyAddressDto("123 Main Street", "   ", "Springfield", "", "  ", null);
-        var dto = new CreateFamilyDto("Doe", address, null);
+        var address = new PostFamilyAddressDto("123 Main Street", "   ", "Springfield", "", "  ", null);
+        var dto = new PostFamilyDto("Doe", address, null);
 
         assertThat(address.line2()).isNull();
         assertThat(address.state()).isNull();
@@ -117,8 +117,8 @@ class FamilyValidationTest {
 
     @Test
     void missingLine1IsRejected() {
-        var address = new FamilyAddressDto(null, null, "Springfield", null, null, null);
-        var dto = new CreateFamilyDto("Doe", address, null);
+        var address = new PostFamilyAddressDto(null, null, "Springfield", null, null, null);
+        var dto = new PostFamilyDto("Doe", address, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -127,8 +127,8 @@ class FamilyValidationTest {
 
     @Test
     void missingCityIsRejected() {
-        var address = new FamilyAddressDto("123 Main Street", null, null, null, null, null);
-        var dto = new CreateFamilyDto("Doe", address, null);
+        var address = new PostFamilyAddressDto("123 Main Street", null, null, null, null, null);
+        var dto = new PostFamilyDto("Doe", address, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -139,13 +139,13 @@ class FamilyValidationTest {
     @ValueSource(strings = {"line2", "state", "country", "postalCode"})
     void tooShortOptionalAddressFieldIsRejected(String field) {
         var address = switch (field) {
-            case "line2" -> new FamilyAddressDto("123 Main Street", "ab", "Springfield", null, null, null);
-            case "state" -> new FamilyAddressDto("123 Main Street", null, "Springfield", "ab", null, null);
-            case "country" -> new FamilyAddressDto("123 Main Street", null, "Springfield", null, "ab", null);
-            case "postalCode" -> new FamilyAddressDto("123 Main Street", null, "Springfield", null, null, "ab");
+            case "line2" -> new PostFamilyAddressDto("123 Main Street", "ab", "Springfield", null, null, null);
+            case "state" -> new PostFamilyAddressDto("123 Main Street", null, "Springfield", "ab", null, null);
+            case "country" -> new PostFamilyAddressDto("123 Main Street", null, "Springfield", null, "ab", null);
+            case "postalCode" -> new PostFamilyAddressDto("123 Main Street", null, "Springfield", null, null, "ab");
             default -> throw new IllegalArgumentException(field);
         };
-        var dto = new CreateFamilyDto("Doe", address, null);
+        var dto = new PostFamilyDto("Doe", address, null);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -154,7 +154,7 @@ class FamilyValidationTest {
 
     @Test
     void validWeddingDateIsAccepted() {
-        var dto = new CreateFamilyDto("Doe", null, LocalDate.of(2005, 6, 18));
+        var dto = new PostFamilyDto("Doe", null, LocalDate.of(2005, 6, 18));
 
         assertThat(validator.validate(dto)).isEmpty();
     }
@@ -163,7 +163,7 @@ class FamilyValidationTest {
     void weddingDateIsDeserializedFromIsoDate() throws Exception {
         var dto = objectMapper.readValue("""
                 {"name":"Doe","weddingDate":"2005-06-18"}
-                """, CreateFamilyDto.class);
+                """, PostFamilyDto.class);
 
         assertThat(dto.weddingDate()).isEqualTo(LocalDate.of(2005, 6, 18));
     }
@@ -172,7 +172,7 @@ class FamilyValidationTest {
     void malformedWeddingDateIsRejected() {
         assertThatThrownBy(() -> objectMapper.readValue("""
                 {"name":"Doe","weddingDate":"18/06/2005"}
-                """, CreateFamilyDto.class))
+                """, PostFamilyDto.class))
                 .isInstanceOf(JsonProcessingException.class);
     }
 }

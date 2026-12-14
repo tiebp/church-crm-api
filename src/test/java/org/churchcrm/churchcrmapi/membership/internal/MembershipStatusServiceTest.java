@@ -2,6 +2,8 @@ package org.churchcrm.churchcrmapi.membership.internal;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
+import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -44,9 +46,9 @@ class MembershipStatusServiceTest {
 
         var result = service.list(churchId);
 
-        assertThat(result).extracting(dto -> dto.code())
+        assertThat(result).extracting(MembershipStatusDto::code)
                 .containsExactly("member", "guest", "excluded");
-        assertThat(result).extracting(dto -> dto.active())
+        assertThat(result).extracting(MembershipStatusDto::active)
                 .containsExactly(true, false, true);
     }
 

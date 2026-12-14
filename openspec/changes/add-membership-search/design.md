@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for motivation and the two delta specs for behavior. This change builds on `add-membership-family-and-person-reads`, which introduces ADR-0018, the write/read DTO split, `FamilyDto` with a roster, and `PersonDto`. Existing indexes are `idx_families_church_id`, `idx_families_unique_name_per_church` on `(church_id, lower(name))`, `idx_people_church_id`, `idx_people_family_id`, and `idx_people_status_code`. No `Pageable` endpoints exist yet. Tenant and error rules come from ADR-0003, ADR-0004, ADR-0005, and ADR-0013; Flyway remains the schema source of truth (ADR-0009).
+See `proposal.md` for motivation and the two delta specs for behavior. This change builds on `add-membership-family-and-person-reads`, which introduces ADR-0018, the write/read DTO split, `FamilyDto` with a roster, and `PersonDto`. Existing indexes are `idx_families_church_id`, `idx_families_unique_name_per_church` on `(church_id, lower(name))`, `idx_people_church_id`, `idx_people_family_id`, and `idx_people_status_code`. This change adds the first `Pageable` endpoints. Tenant and error rules come from ADR-0003, ADR-0004, ADR-0005, and ADR-0013; Flyway remains the schema source of truth (ADR-0009).
 
 ## Goals / Non-Goals
 
@@ -25,7 +25,7 @@ See `proposal.md` for motivation and the two delta specs for behavior. This chan
 
 ### 1. Use a generic `PageResponse<T>` envelope
 
-Add `PageResponse<T>` in `crosscutting.web` with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`. Pages are zero-based; default size is 20 and maximum is 100. Return it from both search endpoints.
+Add `PageResponse<T>` in `crosscutting.web` with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`. Requests use the configured one-based `page` and `pageSize` parameters; `PageResponse` exposes Spring Data's zero-based page index. Default size is 20 and maximum is 100. Return it from both search endpoints.
 
 Why: a project-owned record is a stable contract, while serializing Spring Data `Page` exposes internal structure and is discouraged. Alternatives: module-specific `PeopleDto`/`FamiliesDto` wrappers (rejected as duplicated envelope code); bare lists (rejected because they cannot carry totals and are hard to extend).
 
@@ -37,9 +37,10 @@ Why: a family search must not pay for rosters, and a people directory does not n
 
 ### 3. Define a small, validated query contract
 
-- Families: optional `q` (case-insensitive contains on `name`), `page`, `size`, `sort` limited to `name`; default `name,asc`.
-- People: optional `q` (case-insensitive contains on first, middle, or last name), `familyId`, `familyRole`, `statusCode`, `page`, `size`, `sort` limited to `lastName`, `firstName`, or `createdAt`; default `lastName,asc` then `firstName,asc` then `id,asc`.
-- Invalid page, size, sort field/direction, or `familyRole` returns a 400 ProblemDetail with `fieldErrors` through `ValidationException`.
+- Families: optional `name` (case-insensitive contains), one-based `page`, `pageSize`, `sort` limited to `name`; default `name,asc` then `id,asc`.
+- People: optional `name` (case-insensitive contains on first, middle, or last name), `familyId`, `familyRole`, `statusCode`, `page`, `pageSize`, `sort` limited to `name`; default `lastName,asc` then `firstName,asc` then `id,asc`.
+- Invalid sort field/direction or `familyRole` returns a 400 ProblemDetail; unsupported sort fields report `allowedFields`.
+- Page and page size are normalized by `application.yml`: page below 1 resolves to the first page, and `pageSize` outside 1-100 resolves to the default or maximum configured size.
 - An unknown `statusCode` returns an empty page rather than an error, so status existence in another church is not disclosed.
 
 Why: an explicit whitelist prevents property-injection through sort and makes paging deterministic. Alternatives: Spring's free-form `Sort` (rejected: unsafe and untestable); treating unknown status as 400 (rejected: leaks whether a code exists elsewhere).
@@ -50,11 +51,11 @@ Every query is filtered by the JWT church. A `familyId` filter from another chur
 
 Why: consistent with tenant isolation without turning filter values into existence oracles. Alternatives: 404 for a cross-church `familyId` (rejected: noisy and unnecessary for a filter); omit the filter when unauthorized (rejected: surprising and leaky).
 
-### 5. Page entities, then batch-resolve derived fields
+### 5. Page entities and load derived associations with the page query
 
-Families page directly by church and name. People page by church plus optional filters; for each page, collect family ids and status codes, then run one family query and one status query and assemble `PersonListItemDto` rows. Sorting maps whitelisted names to entity properties with an id tie-break. This keeps query count constant per page.
+Families page by church plus a specification for the optional name filter. People page by church plus optional Specification predicates; the page query loads each person's family and membership status through the repository entity graph, then maps `PersonListItemDto` rows. Family sorting maps `name` to the family name and id; person sorting maps `name` to last name, first name, and id. This keeps query count constant per page without batch follow-up queries.
 
-Why: simple, testable, and avoids complex join projections while still avoiding N+1. Alternatives: a single JPQL join projection (possible, but more brittle for optional filters); a database view (premature).
+Why: simple, testable, and avoids N+1 while keeping the optional filters in one Specification. Alternatives: a single JPQL join projection (possible, but more brittle for optional filters); a database view (premature).
 
 ### 6. No mandatory index migration; measure first
 
@@ -64,7 +65,16 @@ Why: avoid an extension or index that the workload may not need; Flyway remains 
 
 ### 7. Security and errors
 
-Both endpoints take `@OrganizationId UUID`, require authentication, and need no specific role. Every query and count is church-scoped. Invalid parameters produce 400 ProblemDetail; missing authentication produces 401; unexpected failures produce a generic 500 (ADR-0013). List read models intentionally omit PII-heavy fields, reducing exposure.
+Both endpoints take `@OrganizationId UUID`, require authentication, and need no specific role. Every query and count is church-scoped. Invalid sort fields/directions and invalid filter values produce 400 ProblemDetail; paging is normalized by configuration; missing authentication produces 401; unexpected failures produce a generic 500 (ADR-0013). List read models intentionally omit PII-heavy fields, reducing exposure.
+
+## Query-plan review (2026-12-05)
+
+Seeded 5,000 families and 50,000 people in one church (a worst case for intra-church scans) and ran `EXPLAIN (ANALYZE, BUFFERS)` against the generated search SQL.
+
+- Family name search with a broad `lower(name) LIKE '%family%'` match: sequential scan plus top-N heapsort, 3.1 ms, 62 shared buffers.
+- Person name search with a broad OR match across first, middle, and last name: sequential scan plus top-N heapsort, 31.4 ms, 863 shared buffers; the matching count query took 24.2 ms.
+- The planner chose sequential scans because the representative rows all belonged to the searched church; with multiple churches the existing `church_id` indexes remain available for scoping.
+- Decision: the measured latency is acceptable for this change, so no V4 migration ships. The leading-wildcard contains predicates and case-sensitive `last_name` sort remain candidates for a follow-up `(church_id, last_name, first_name, id)` or `pg_trgm` migration only if production p95 or a larger dataset shows a real problem.
 
 ## Risks / Trade-offs
 
@@ -78,7 +88,7 @@ Both endpoints take `@OrganizationId UUID`, require authentication, and need no 
 
 1. Merge the family/person detail-read change and ADR-0018.
 2. Add `PageResponse<T>` and list DTOs.
-3. Implement repository paging, filters, sorting, and batch resolution; add controllers and OpenAPI annotations.
+3. Implement repository paging, filters, sorting, and entity-graph association loading; add controllers and OpenAPI annotations.
 4. Deploy without a database migration, then run the query-plan review; add the optional index migration only if measurements justify it.
 5. Roll back by removing the endpoints and envelope; no data changes are involved.
 

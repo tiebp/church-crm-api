@@ -3,16 +3,16 @@
 ## ADDED Requirements
 
 ### Requirement: Search families
-The system SHALL allow any authenticated user to search families in the JWT church via `GET /membership/families`, returning a paged `PageResponse` of family summary read models. Queries SHALL be church-scoped. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
+The system SHALL allow any authenticated user to search families in the JWT church via `GET /membership/families`, returning a paged `PageResponse` of family summary read models. Queries SHALL be church-scoped. Requests use one-based `page` and `pageSize` parameters. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
 
 #### Scenario: Default listing
 - **GIVEN** church X has families and no query parameters are supplied
 - **WHEN** an authenticated user for church X calls `GET /membership/families`
-- **THEN** the system returns HTTP 200 with page 0, the default size, families ordered by name ascending, and total counts for church X only
+- **THEN** the system returns HTTP 200 with response page 0, the default size, families ordered by name and id ascending, and total counts for church X only
 
 #### Scenario: Name search
 - **GIVEN** church X has families named `Doe` and `Smith`
-- **WHEN** the user searches with `q=do`
+- **WHEN** the user searches with `name=do`
 - **THEN** the response contains `Doe` and not `Smith`, using a case-insensitive contains match
 
 #### Scenario: No matches
@@ -30,10 +30,15 @@ The system SHALL allow any authenticated user to search families in the JWT chur
 - **WHEN** the user calls `GET /membership/families`
 - **THEN** the system returns HTTP 401
 
-#### Scenario: Invalid paging or sort
+#### Scenario: Out-of-range paging
 - **GIVEN** an authenticated user for church X
-- **WHEN** the user supplies a negative page, a size outside 1-100, or an unsupported sort field or direction
-- **THEN** the system returns HTTP 400 with a ProblemDetail field error and no family data
+- **WHEN** the user supplies a page below 1 or a `pageSize` above 100
+- **THEN** the system returns HTTP 200 with the page normalized to page 1 or `pageSize` normalized to the maximum size
+
+#### Scenario: Invalid sort
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies an unsupported sort field or direction
+- **THEN** the system returns HTTP 400 with a ProblemDetail and `allowedFields` containing `name`
 
 ### Requirement: Family summary read model
 Family list entries SHALL contain `id`, `churchId`, `name`, `address`, and `weddingDate`. They SHALL NOT embed a roster or audit fields; omitting those fields from list entries SHALL NOT change audit recording.
@@ -47,6 +52,6 @@ Family list entries SHALL contain `id`, `churchId`, `name`, `address`, and `wedd
 Family search responses SHALL use a stable page envelope with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
 
 #### Scenario: Envelope metadata
-- **GIVEN** church X has 25 families and the user requests page 0 with size 10
+- **GIVEN** church X has 25 families and the user requests page 1 with pageSize 10
 - **WHEN** the search response is returned
 - **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false

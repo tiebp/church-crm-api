@@ -1,5 +1,7 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -66,6 +68,32 @@ class MembershipStatusRepositoryTest {
                 """, Integer.class);
 
         assertThat(foreignKeyCount).isZero();
+    }
+
+    @Test
+    void findByChurchIdAndCodeIsScopedToChurchAndIncludesInactiveStatuses() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        MembershipStatus retired = status(churchX, "retired", false);
+        retired.setActive(false);
+        repository.saveAndFlush(retired);
+
+        assertThat(repository.findByChurchIdAndCode(churchX, "retired"))
+                .contains(retired);
+        assertThat(repository.findByChurchIdAndCode(churchY, "retired")).isEmpty();
+    }
+
+    @Test
+    void findByChurchIdAndCodeInIsScopedToChurch() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        MembershipStatus member = repository.saveAndFlush(status(churchX, "member", false));
+        MembershipStatus guest = repository.saveAndFlush(status(churchX, "guest", false));
+        repository.saveAndFlush(status(churchY, "member", false));
+
+        assertThat(repository.findByChurchIdAndCodeIn(churchX, java.util.Set.of("member", "guest")))
+                .containsExactlyInAnyOrder(member, guest);
+        assertThat(repository.findByChurchIdAndCodeIn(churchY, java.util.Set.of("guest"))).isEmpty();
     }
 
     private MembershipStatus status(UUID churchId, String code, boolean isDefault) {
