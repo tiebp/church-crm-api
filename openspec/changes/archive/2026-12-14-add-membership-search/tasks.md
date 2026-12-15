@@ -14,8 +14,8 @@
 
 ## 3. Search services and read assembly
 
-- [x] 3.1 Implement family search sort validation, paging normalization, specification mapping, and summary mapping; verify unit tests cover defaults, query filtering, empty results, and invalid sort.
-- [x] 3.2 Implement people search sort validation, paging, entity-graph family/status loading, and list mapping; verify unit tests cover filters, an inactive status label, an unknown status returning an empty page, and cross-church isolation.
+- [x] 3.1 Implement family search sort resolution, paging normalization, specification mapping, and summary mapping; verify unit tests cover default oldest-updated ordering, query filtering, empty results, and invalid sort.
+- [x] 3.2 Implement people search sort resolution, paging, entity-graph family/status loading, and list mapping; verify unit tests cover default oldest-updated ordering, filters, an inactive status label, an unknown status returning an empty page, and cross-church isolation.
 - [x] 3.3 Verify the people page query count stays constant as the page grows; add a statement-count or equivalent integration test and confirm no per-row family or status lookup.
 
 ## 4. Query-plan review and optional indexes
@@ -25,8 +25,8 @@
 
 ## 5. Controllers, OpenAPI, and verification
 
-- [x] 5.1 Add `GET /membership/families` with `name`, one-based `page`/`pageSize`, and sorting; verify integration tests cover 200, 401, 400 for invalid sort, clamped paging, page metadata, name search, and church isolation.
-- [x] 5.2 Add `GET /membership/people` with `name`, `familyId`, `familyRole`, `statusCode`, paging, and sorting; verify integration tests cover 200, 401, 400, each filter, an unknown status empty page, a cross-church family empty page, and page metadata.
+- [x] 5.1 Add `GET /membership/families` with `name`, one-based `page`/`pageSize`, and sorting; verify integration tests cover 200, 401, 400 for invalid sort, clamped paging, default oldest-updated ordering, page metadata, name search, and church isolation.
+- [x] 5.2 Add `GET /membership/people` with `name`, `familyId`, `familyRole`, `statusCode`, paging, and sorting; verify integration tests cover 200, 401, 400, default oldest-updated ordering, each filter, an unknown status empty page, a cross-church family empty page, and page metadata.
 - [x] 5.3 Add OpenAPI annotations and tests for both search operations; verify the documented filters, one-based `page`/`pageSize`, `sort`, paged schemas, and 200/401/400 responses match the specs.
 - [x] 5.4 Run `./mvnw clean compile`, `./mvnw test -Dtest=ArchitectureTest`, and the full `./mvnw test` suite with PostgreSQL and Keycloak available; verify all pass.
 

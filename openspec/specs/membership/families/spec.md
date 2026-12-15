@@ -20,12 +20,17 @@ The system SHALL allow any authenticated user to create a family for the church 
 - **THEN** the system returns HTTP 201 with the address and wedding date stored and returned unchanged
 
 ### Requirement: Create family response
-The system SHALL return HTTP 201 with the created family body and a `Location` header of `/membership/families/{id}`.
+The system SHALL return HTTP 201 with the created family read model and a `Location` header of `/membership/families/{id}`. The read model SHALL contain an empty `people` array for a newly created family.
 
 #### Scenario: Response body and location
 - **GIVEN** a successful family creation
 - **WHEN** the response is returned
-- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the submitted fields, and non-null audit fields, and the `Location` header is `/membership/families/{id}`
+- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the submitted fields, non-null audit fields, and `people: []`, and the `Location` header is `/membership/families/{id}`
+
+#### Scenario: Location resolves to the created family
+- **GIVEN** a successful family creation
+- **WHEN** the client follows the `Location` header with the same JWT
+- **THEN** the system returns HTTP 200 with the same family read model
 
 ### Requirement: Create family authorization
 The system SHALL require a valid JWT but no specific role. Requests without a valid JWT SHALL return HTTP 401 and SHALL persist nothing.
@@ -192,15 +197,123 @@ The system SHALL return RFC 9457 ProblemDetail errors per ADR-0013: HTTP 400 wit
 - **WHEN** the system responds
 - **THEN** the response is HTTP 500 with a generic ProblemDetail that exposes no internal details
 
-### Requirement: Only family creation endpoint
-The system SHALL expose only `POST /membership/families` for families in this change and SHALL NOT add list, get, update, or delete family endpoints. Any future family read endpoint MUST be church-scoped and MUST return HTTP 404, never 403, for families outside the caller's church (ADR-0005).
+### Requirement: Family endpoint surface
+The system SHALL expose `POST /membership/families`, `GET /membership/families`, and `GET /membership/families/{id}` for families. Update and delete operations are not supported.
 
-#### Scenario: OpenAPI exposes only family creation
+#### Scenario: OpenAPI exposes creation and detail
 - **GIVEN** the generated OpenAPI document
 - **WHEN** family paths are inspected
-- **THEN** only `POST /membership/families` exists and no list, get, update, or delete family operation is documented
+- **THEN** the POST and GET-by-id operations are documented and no update or delete operation is documented
 
-#### Scenario: No family read route
+#### Scenario: OpenAPI exposes search
+- **GIVEN** the generated OpenAPI document
+- **WHEN** family paths are inspected
+- **THEN** the GET list operation is documented
+
+### Requirement: Get family by ID
+The system SHALL allow any authenticated user to retrieve one family by id via `GET /membership/families/{id}`, scoped to the church in the JWT `organization_id` claim.
+
+#### Scenario: Family found
+- **GIVEN** a family in church X and an authenticated user for church X
+- **WHEN** the user calls `GET /membership/families/{id}`
+- **THEN** the system returns HTTP 200 with the family read model and its roster
+
+#### Scenario: Unauthenticated request
+- **GIVEN** no valid JWT
+- **WHEN** the user calls `GET /membership/families/{id}`
+- **THEN** the system returns HTTP 401 and discloses no family data
+
+#### Scenario: Nonexistent family
+- **GIVEN** an authenticated user for church X and an id that does not exist
+- **WHEN** the user calls `GET /membership/families/{id}`
+- **THEN** the system returns HTTP 404
+
+#### Scenario: Family in another church
 - **GIVEN** a family in church Y and an authenticated user for church X
 - **WHEN** the user calls `GET /membership/families/{id}`
-- **THEN** the system returns no family data and does not return HTTP 403
+- **THEN** the system returns HTTP 404, never HTTP 403, and discloses no family or person data
+
+### Requirement: Family roster
+The family read model SHALL embed the family's people in a `people` array ordered by family role (`husband`, `wife`, `child`, `other`), then last name, first name, and id. Each entry SHALL include the resolved `familyName` and the current membership status label, including inactive statuses.
+
+#### Scenario: Empty roster
+- **GIVEN** a family with no people
+- **WHEN** the family is read
+- **THEN** the response contains `people: []`
+
+#### Scenario: Roster order
+- **GIVEN** a family with people in several roles
+- **WHEN** the family is read
+- **THEN** `people` lists husband, wife, child, and other members in that role order, with last name, first name, and id as tie-breakers
+
+#### Scenario: Inactive status label is resolved
+- **GIVEN** a family member whose membership status is inactive
+- **WHEN** the family is read
+- **THEN** that person's `membershipInfo.statusLabel` contains the current label for the status code
+
+#### Scenario: New person appears in roster
+- **GIVEN** a family with an existing roster
+- **WHEN** a person is created in that family
+- **THEN** a subsequent family read includes the new person
+
+### Requirement: Search families
+The system SHALL allow any authenticated user to search families in the JWT church via `GET /membership/families`, returning a paged `PageResponse` of family summary read models. Queries SHALL be church-scoped. Requests use one-based `page` and `pageSize` parameters. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
+
+#### Scenario: Name search
+- **GIVEN** church X has families named `Doe` and `Smith`
+- **WHEN** the user searches with `name=do`
+- **THEN** the response contains `Doe` and not `Smith`, using a case-insensitive contains match
+
+#### Scenario: No matches
+- **GIVEN** no family in church X matches the query
+- **WHEN** the user searches
+- **THEN** the response contains an empty `content` array and `totalElements` 0
+
+#### Scenario: Church isolation
+- **GIVEN** church Y has a family matching the query
+- **WHEN** an authenticated user for church X searches
+- **THEN** no church Y family appears in `content` or the total counts
+
+#### Scenario: Unauthenticated request
+- **GIVEN** no valid JWT
+- **WHEN** the user calls `GET /membership/families`
+- **THEN** the system returns HTTP 401
+
+#### Scenario: Out-of-range paging
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies a page below 1 or a `pageSize` above 100
+- **THEN** the system returns HTTP 200 with the page normalized to page 1 or `pageSize` normalized to the maximum size
+
+#### Scenario: Invalid sort
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies an unsupported sort field or direction
+- **THEN** the system returns HTTP 400 with a ProblemDetail and `allowedFields` containing `name`
+
+### Requirement: Order family search results
+The system SHALL order family search results by `updatedAt` ascending by default. When the user supplies a `name` sort, the system SHALL apply it first and append `updatedAt` ascending as the final tie-breaker.
+
+#### Scenario: Default ordering
+- **GIVEN** church X has families with different update times and no sort is supplied
+- **WHEN** an authenticated user for church X calls `GET /membership/families`
+- **THEN** the system returns HTTP 200 with families ordered by `updatedAt` ascending
+
+#### Scenario: Name sort with update tie-break
+- **GIVEN** church X has families with duplicate and distinct names
+- **WHEN** the user supplies `sort=name,desc`
+- **THEN** the response orders families by name descending, with `updatedAt` ascending as the final tie-breaker
+
+### Requirement: Family summary read model
+Family list entries SHALL contain `id`, `churchId`, `name`, `address`, and `weddingDate`. They SHALL NOT embed a roster or audit fields; omitting those fields from list entries SHALL NOT change audit recording.
+
+#### Scenario: Summary omits roster and audit
+- **GIVEN** a family with people
+- **WHEN** the family appears in a search response
+- **THEN** its entry contains no `people` roster and no `createdBy`, `createdAt`, `updatedBy`, or `updatedAt` fields
+
+### Requirement: Paged family response
+Family search responses SHALL use a stable page envelope with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
+
+#### Scenario: Envelope metadata
+- **GIVEN** church X has 25 families and the user requests page 1 with pageSize 10
+- **WHEN** the search response is returned
+- **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false

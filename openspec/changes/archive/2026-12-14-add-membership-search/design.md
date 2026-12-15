@@ -37,8 +37,9 @@ Why: a family search must not pay for rosters, and a people directory does not n
 
 ### 3. Define a small, validated query contract
 
-- Families: optional `name` (case-insensitive contains), one-based `page`, `pageSize`, `sort` limited to `name`; default `name,asc` then `id,asc`.
-- People: optional `name` (case-insensitive contains on first, middle, or last name), `familyId`, `familyRole`, `statusCode`, `page`, `pageSize`, `sort` limited to `name`; default `lastName,asc` then `firstName,asc` then `id,asc`.
+- Families: optional `name` (case-insensitive contains), one-based `page`, `pageSize`, `sort` limited to `name`; default `updatedAt,asc`, with requested `name` sorts applied first and `updatedAt,asc` appended as the final tie-breaker.
+- People: optional `name` (case-insensitive contains on first, middle, or last name), `familyId`, `familyRole`, `statusCode`, `page`, `pageSize`, `sort` limited to `name`; default `updatedAt,asc`, with requested `name` sorts mapped to last name and first name and `updatedAt,asc` appended as the final tie-breaker.
+- UUID `id` is never used as a sort tie-breaker because UUID order is not meaningful.
 - Invalid sort field/direction or `familyRole` returns a 400 ProblemDetail; unsupported sort fields report `allowedFields`.
 - Page and page size are normalized by `application.yml`: page below 1 resolves to the first page, and `pageSize` outside 1-100 resolves to the default or maximum configured size.
 - An unknown `statusCode` returns an empty page rather than an error, so status existence in another church is not disclosed.
@@ -53,13 +54,13 @@ Why: consistent with tenant isolation without turning filter values into existen
 
 ### 5. Page entities and load derived associations with the page query
 
-Families page by church plus a specification for the optional name filter. People page by church plus optional Specification predicates; the page query loads each person's family and membership status through the repository entity graph, then maps `PersonListItemDto` rows. Family sorting maps `name` to the family name and id; person sorting maps `name` to last name, first name, and id. This keeps query count constant per page without batch follow-up queries.
+Families page by church plus a specification for the optional name filter. People page by church plus optional Specification predicates; the page query loads each person's family and membership status through the repository entity graph, then maps `PersonListItemDto` rows. Family sorting maps `name` to the family name; person sorting maps `name` to last name and first name. Both append `updatedAt,asc` as the final order, with no UUID tie-break. This keeps query count constant per page without batch follow-up queries.
 
 Why: simple, testable, and avoids N+1 while keeping the optional filters in one Specification. Alternatives: a single JPQL join projection (possible, but more brittle for optional filters); a database view (premature).
 
 ### 6. No mandatory index migration; measure first
 
-Existing indexes support church scoping and the family/status filters. Case-insensitive contains search uses a leading wildcard and may scan within a church; sorting by `last_name` has no dedicated index. The change ships without a schema migration and includes a query-plan review with representative data. If p95 latency or plan shape shows a real problem, add a follow-up migration `membership/V4__add_membership_search_indexes.sql` (for example a `(church_id, last_name, first_name, id)` index and trigram indexes if the deployment allows `pg_trgm`).
+Existing indexes support church scoping and the family/status filters. Case-insensitive contains search uses a leading wildcard and may scan within a church; sorting by `last_name` has no dedicated index. The change ships without a schema migration and includes a query-plan review with representative data. If p95 latency or plan shape shows a real problem, add a follow-up migration `membership/V4__add_membership_search_indexes.sql` (for example a `(church_id, last_name, first_name)` index and trigram indexes if the deployment allows `pg_trgm`).
 
 Why: avoid an extension or index that the workload may not need; Flyway remains the source of truth when a change is justified (ADR-0009). Alternatives: add trigram indexes up front (rejected: extension and privilege cost); ignore performance (rejected: measured decision instead).
 

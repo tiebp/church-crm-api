@@ -5,11 +5,6 @@
 ### Requirement: Search people
 The system SHALL allow any authenticated user to search people in the JWT church via `GET /membership/people`, returning a paged `PageResponse` of person list read models. Queries SHALL be church-scoped. Requests use one-based `page` and `pageSize` parameters. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
 
-#### Scenario: Default listing
-- **GIVEN** church X has people and no query parameters are supplied
-- **WHEN** an authenticated user for church X calls `GET /membership/people`
-- **THEN** the system returns HTTP 200 with page 0, the default size, people ordered by last name, first name, and id ascending, and total counts for church X only
-
 #### Scenario: Name search
 - **GIVEN** church X has people with matching and non-matching names
 - **WHEN** the user searches with `name`
@@ -60,6 +55,19 @@ The system SHALL allow any authenticated user to search people in the JWT church
 - **WHEN** the user supplies a `familyRole` outside `husband`, `wife`, `child`, or `other`
 - **THEN** the system returns HTTP 400 with a field error for `familyRole`
 
+### Requirement: Order people search results
+The system SHALL order people search results by `updatedAt` ascending by default. When the user supplies a `name` sort, the system SHALL map it to last name and first name, apply it first, and append `updatedAt` ascending as the final tie-breaker.
+
+#### Scenario: Default ordering
+- **GIVEN** church X has people with different update times and no sort is supplied
+- **WHEN** an authenticated user for church X calls `GET /membership/people`
+- **THEN** the system returns HTTP 200 with people ordered by `updatedAt` ascending
+
+#### Scenario: Name sort with update tie-break
+- **GIVEN** church X has people with duplicate and distinct names
+- **WHEN** the user supplies `sort=name,desc`
+- **THEN** the response orders people by last name and first name descending, with `updatedAt` ascending as the final tie-breaker
+
 ### Requirement: Person list read model
 Person list entries SHALL contain `id`, `name`, `familyId`, `familyName`, `familyRole`, `dateOfBirth`, and `membershipInfo` with `statusCode` and the current `statusLabel`. They SHALL NOT contain `contactInfo`, social-network data, or audit fields; omitting those fields SHALL NOT change audit recording.
 
@@ -80,3 +88,18 @@ People search responses SHALL use a stable page envelope with `content`, `page`,
 - **GIVEN** church X has 25 people and the user requests page 1 with pageSize 10
 - **WHEN** the search response is returned
 - **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false
+
+## MODIFIED Requirements
+
+### Requirement: Person endpoint surface
+The system SHALL expose `POST /membership/people`, `GET /membership/people`, and `GET /membership/people/{id}` for people. Update and delete operations are not supported.
+
+#### Scenario: OpenAPI exposes creation and detail
+- **GIVEN** the generated OpenAPI document
+- **WHEN** person paths are inspected
+- **THEN** the flat POST and GET-by-id operations are documented and no update or delete operation is documented
+
+#### Scenario: OpenAPI exposes search
+- **GIVEN** the generated OpenAPI document
+- **WHEN** person paths are inspected
+- **THEN** the flat GET list operation is documented

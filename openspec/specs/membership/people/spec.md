@@ -8,12 +8,12 @@ Defines church-scoped creation of a person inside an existing family, including 
 
 ### Requirement: Create a person in an existing family
 
-The system SHALL allow any authenticated user to create one person in an existing family belonging to the church identified by the JWT `organization_id` claim via `POST /membership/families/{familyId}/people`.
+The system SHALL allow any authenticated user to create one person in an existing family belonging to the church identified by the JWT `organization_id` claim via `POST /membership/people`, with the family identified by `familyId` in the request body.
 
 #### Scenario: Successful creation
 
 - **GIVEN** a valid JWT for church X and an existing family in church X
-- **WHEN** the client submits a valid person creation request to the nested family path
+- **WHEN** the client submits a valid person creation request with that family's `familyId`
 - **THEN** the system creates the person in that family and returns HTTP 201
 
 #### Scenario: Unauthenticated request
@@ -30,13 +30,13 @@ The system SHALL allow any authenticated user to create one person in an existin
 
 ### Requirement: Create person response
 
-The system SHALL return HTTP 201 with the created person body and a `Location` header of `/people/{id}`.
+The system SHALL return HTTP 201 with the created person read model and a `Location` header of `/membership/people/{id}`.
 
 #### Scenario: Response body and location
 
 - **GIVEN** a successful person creation
 - **WHEN** the response is returned
-- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the path `familyId`, the family's `familyName`, the submitted fields, and non-null audit fields, and the `Location` header is `/people/{id}`
+- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the submitted `familyId`, the family's `familyName`, the submitted fields, and non-null audit fields, and the `Location` header is `/membership/people/{id}`
 
 #### Scenario: Status label in response
 
@@ -44,13 +44,25 @@ The system SHALL return HTTP 201 with the created person body and a `Location` h
 - **WHEN** the response is returned
 - **THEN** `membershipInfo.statusCode` contains the submitted code and `membershipInfo.statusLabel` contains that status's configured label
 
+#### Scenario: Location resolves to the created person
+
+- **GIVEN** a successful person creation
+- **WHEN** the client follows the `Location` header with the same JWT
+- **THEN** the system returns HTTP 200 with the same person read model
+
 ### Requirement: Church-scoped family resolution
 
-The system SHALL resolve `familyId` only within the caller's church and SHALL return HTTP 404, never HTTP 403, when the family is absent or belongs to another church.
+The system SHALL resolve `familyId` only within the caller's church during person creation and SHALL return HTTP 404, never HTTP 403, when the family is absent or belongs to another church.
+
+#### Scenario: Missing familyId in request body
+
+- **GIVEN** a person creation request without a `familyId`
+- **WHEN** the request is validated
+- **THEN** the system returns HTTP 400 with a field error for `familyId` and creates nothing
 
 #### Scenario: Missing family path identifier
 
-- **GIVEN** a request to the person creation path without a `familyId` segment
+- **GIVEN** a request to the former nested person creation path without a `familyId` segment
 - **WHEN** the request is routed
 - **THEN** the system returns HTTP 404 and creates nothing
 
@@ -310,18 +322,130 @@ The system SHALL return RFC 9457 ProblemDetail errors with HTTP 400 field errors
 - **WHEN** the system responds
 - **THEN** the response is HTTP 500 with a generic ProblemDetail that exposes no internal details
 
-### Requirement: Only person creation endpoint
+### Requirement: Get person by ID
+The system SHALL allow any authenticated user to retrieve one person by id via `GET /membership/people/{id}`, scoped to the church in the JWT `organization_id` claim.
 
-The system SHALL expose only `POST /membership/families/{familyId}/people` for people in this change and SHALL NOT add list, get, update, or delete person endpoints.
+#### Scenario: Person found
+- **GIVEN** a person in church X and an authenticated user for church X
+- **WHEN** the user calls `GET /membership/people/{id}`
+- **THEN** the system returns HTTP 200 with the person read model
 
-#### Scenario: OpenAPI exposes only person creation
+#### Scenario: Resolved family name and status label
+- **GIVEN** a person in a family with a configured membership status
+- **WHEN** the person is read
+- **THEN** the response contains the family's current `familyName`, the stored `membershipInfo.statusCode`, and the current status label, including when the status is inactive
 
+#### Scenario: Unauthenticated request
+- **GIVEN** no valid JWT
+- **WHEN** the user calls `GET /membership/people/{id}`
+- **THEN** the system returns HTTP 401 and discloses no person data
+
+#### Scenario: Nonexistent person
+- **GIVEN** an authenticated user for church X and an id that does not exist
+- **WHEN** the user calls `GET /membership/people/{id}`
+- **THEN** the system returns HTTP 404
+
+#### Scenario: Person in another church
+- **GIVEN** a person in church Y and an authenticated user for church X
+- **WHEN** the user calls `GET /membership/people/{id}`
+- **THEN** the system returns HTTP 404, never HTTP 403, and discloses no person or family data
+
+### Requirement: Person endpoint surface
+The system SHALL expose `POST /membership/people`, `GET /membership/people`, and `GET /membership/people/{id}` for people. Update and delete operations are not supported.
+
+#### Scenario: OpenAPI exposes creation and detail
 - **GIVEN** the generated OpenAPI document
 - **WHEN** person paths are inspected
-- **THEN** only the nested POST operation is documented and no list, get, update, or delete person operation is documented
+- **THEN** the flat POST and GET-by-id operations are documented and no update or delete operation is documented
 
-#### Scenario: No person read route
+#### Scenario: OpenAPI exposes search
+- **GIVEN** the generated OpenAPI document
+- **WHEN** person paths are inspected
+- **THEN** the flat GET list operation is documented
 
-- **GIVEN** a person in church X and an authenticated user for church Y
-- **WHEN** the user calls `GET /people/{id}`
-- **THEN** the system returns HTTP 404 and does not return HTTP 403 or person data
+### Requirement: Search people
+The system SHALL allow any authenticated user to search people in the JWT church via `GET /membership/people`, returning a paged `PageResponse` of person list read models. Queries SHALL be church-scoped. Requests use one-based `page` and `pageSize` parameters. The default page size SHALL be 20, the maximum SHALL be 100, and the allowed sort field SHALL be `name`.
+
+#### Scenario: Name search
+- **GIVEN** church X has people with matching and non-matching names
+- **WHEN** the user searches with `name`
+- **THEN** the response contains people whose first, middle, or last name contains the query case-insensitively
+
+#### Scenario: Family filter
+- **GIVEN** a family in church X has people
+- **WHEN** the user filters by that `familyId`
+- **THEN** the response contains only people in that family
+
+#### Scenario: Cross-church filter
+- **GIVEN** a family in church Y
+- **WHEN** an authenticated user for church X filters by that family id
+- **THEN** the response is an empty page and no church Y data or counts are disclosed
+
+#### Scenario: Role and status filters
+- **GIVEN** church X has people with different roles and statuses
+- **WHEN** the user filters by `familyRole` or `statusCode`
+- **THEN** the response contains only matching people from church X
+
+#### Scenario: Unknown status filter
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user filters by a status code not configured for church X
+- **THEN** the response is an empty page and no error is raised
+
+#### Scenario: Church isolation
+- **GIVEN** church Y has people matching the query
+- **WHEN** an authenticated user for church X searches
+- **THEN** no church Y person appears in `content` or the total counts
+
+#### Scenario: Unauthenticated request
+- **GIVEN** no valid JWT
+- **WHEN** the user calls `GET /membership/people`
+- **THEN** the system returns HTTP 401
+
+#### Scenario: Paging normalization
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies a page below 1, a `pageSize` outside 1-100, or a non-numeric paging value
+- **THEN** the system returns HTTP 200 using the configured first page, default size, or maximum size and no error
+
+#### Scenario: Invalid sort
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies an unsupported sort field or direction
+- **THEN** the system returns HTTP 400 with a ProblemDetail `allowedFields` response and no person data
+
+#### Scenario: Invalid family role filter
+- **GIVEN** an authenticated user for church X
+- **WHEN** the user supplies a `familyRole` outside `husband`, `wife`, `child`, or `other`
+- **THEN** the system returns HTTP 400 with a field error for `familyRole`
+
+### Requirement: Order people search results
+The system SHALL order people search results by `updatedAt` ascending by default. When the user supplies a `name` sort, the system SHALL map it to last name and first name, apply it first, and append `updatedAt` ascending as the final tie-breaker.
+
+#### Scenario: Default ordering
+- **GIVEN** church X has people with different update times and no sort is supplied
+- **WHEN** an authenticated user for church X calls `GET /membership/people`
+- **THEN** the system returns HTTP 200 with people ordered by `updatedAt` ascending
+
+#### Scenario: Name sort with update tie-break
+- **GIVEN** church X has people with duplicate and distinct names
+- **WHEN** the user supplies `sort=name,desc`
+- **THEN** the response orders people by last name and first name descending, with `updatedAt` ascending as the final tie-breaker
+
+### Requirement: Person list read model
+Person list entries SHALL contain `id`, `name`, `familyId`, `familyName`, `familyRole`, `dateOfBirth`, and `membershipInfo` with `statusCode` and the current `statusLabel`. They SHALL NOT contain `contactInfo`, social-network data, or audit fields; omitting those fields SHALL NOT change audit recording.
+
+#### Scenario: Summary omits heavy and audit fields
+- **GIVEN** a person with contact information, social networks, and audit fields
+- **WHEN** the person appears in a search response
+- **THEN** the entry contains no `contactInfo`, no social-network map, and no `createdBy`, `createdAt`, `updatedBy`, or `updatedAt`
+
+#### Scenario: Resolved family name and status label
+- **GIVEN** a person in a family with an inactive membership status
+- **WHEN** the person appears in a search response
+- **THEN** the entry contains the family's current `familyName` and the status's current `statusLabel`
+
+### Requirement: Paged people response
+People search responses SHALL use a stable page envelope with `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`.
+
+#### Scenario: Envelope metadata
+- **GIVEN** church X has 25 people and the user requests page 1 with pageSize 10
+- **WHEN** the search response is returned
+- **THEN** `content` contains 10 entries, `page` is 0, `size` is 10, `totalElements` is 25, `totalPages` is 3, `first` is true, and `last` is false

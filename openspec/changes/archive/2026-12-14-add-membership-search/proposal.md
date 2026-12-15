@@ -10,7 +10,7 @@ After `add-membership-family-and-person-reads`, a caller can fetch one family or
 - Add `GET /membership/people` with optional `name` search and filters for `familyId`, `familyRole`, and `statusCode`; paged and sorted.
 - Add `GET /membership/families` with optional `name` search; paged with one-based `page`/`pageSize` and sorted.
 - Return `PageResponse<PersonListItemDto>` for people and `PageResponse<FamilySummaryDto>` for families, both query-shaped projections that omit roster, contact, social-network, and audit payloads that a list does not need.
-- Define a whitelisted sort contract: families by `name`; people by `name`; deterministic id tie-break; default and maximum page sizes.
+- Define a whitelisted sort contract: families and people by `name`; requested sorts are followed by oldest-updated-first ordering, with no UUID tie-break; default and maximum page sizes.
 - Add a Flyway migration only for indexes needed by case-insensitive name search and sort (for example `lower(name)` and `lower(last_name)`), after confirming the query plans.
 - Update OpenAPI, integration, repository, mapper/projection, module, and ArchUnit coverage.
 
