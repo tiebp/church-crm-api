@@ -31,9 +31,9 @@ public class PersonSpecification {
                     criteriaBuilder.like(
                             criteriaBuilder.lower(root.get(Person_.NAME).get(PersonName_.FIRST_NAME)), pattern),
                     criteriaBuilder.like(
-                            criteriaBuilder.lower(root.get(Person_.NAME).get(PersonName_.FIRST_NAME)), pattern),
+                            criteriaBuilder.lower(root.get(Person_.NAME).get(PersonName_.MIDDLE_NAME)), pattern),
                     criteriaBuilder.like(
-                            criteriaBuilder.lower(root.get(Person_.NAME).get(PersonName_.FIRST_NAME)), pattern));
+                            criteriaBuilder.lower(root.get(Person_.NAME).get(PersonName_.LAST_NAME)), pattern));
         };
     }
 

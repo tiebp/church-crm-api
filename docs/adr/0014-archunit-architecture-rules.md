@@ -47,19 +47,21 @@ The rules run in the normal test suite and therefore in CI. The
 
 ### Negative / trade-offs
 
-- ArchUnit checks structure, not behavior or module dependency direction.
+- ArchUnit checks structure, not behavior. Module dependency direction
+  (including `.internal` boundaries) is enforced separately by Spring Modulith
+  `ApplicationModules.verify()`.
 - Rules can produce false positives and require exception lists (for example,
   `crosscutting`, `EventPublication`).
 - The rules add test-suite time and a dependency.
-- Some conventions (DTO immutability, no entity leakage, package-private
-  services) are not enforced yet.
+- Some conventions (DTO immutability, no entity leakage) are not enforced yet.
 
 ### Risks and follow-ups
 
-- Add a rule forbidding imports of another module's `.internal` package.
-- Add a rule that controllers do not return entities.
 - Keep `ApplicationModules.verify()` (module boundaries) and ArchUnit (design
   rules) complementary; neither replaces the other.
+- Add a rule that controllers do not return entities.
+- Consider rules for other ADR patterns (for example, paged endpoints returning
+  `PageResponse`) only when review and tests stop being sufficient.
 - When adding a rule, add a focused test that proves it catches a violation
   (as done for `OrganizationIdRule`).
 
@@ -81,4 +83,6 @@ The rules run in the normal test suite and therefore in CI. The
 - `src/test/java/org/churchcrm/churchcrmapi/arch/rules/InheritanceRule.java`
 - `src/test/java/org/churchcrm/churchcrmapi/arch/rules/OrganizationIdRule.java`
 - `src/test/java/org/churchcrm/churchcrmapi/arch/rules/OrganizationIdRuleTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/ChurchCrmApiApplicationTests.java`
+  — `ApplicationModules.verify()`
 - `pom.xml` — `archunit-junit5`

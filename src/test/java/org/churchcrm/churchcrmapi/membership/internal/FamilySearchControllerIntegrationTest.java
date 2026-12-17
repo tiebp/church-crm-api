@@ -59,6 +59,21 @@ class FamilySearchControllerIntegrationTest {
     }
 
     @Test
+    void searchMatchesNameCaseInsensitivelyWithPartialFragment() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        createFamily(churchId, "Doe Family");
+        createFamily(churchId, "Smith Family");
+
+        mockMvc.perform(get("/membership/families")
+                        .with(user(churchId))
+                        .param("name", "dOe fa"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].name").value("Doe Family"))
+                .andExpect(jsonPath("$.totalElements").value(1));
+    }
+
+    @Test
     void searchDefaultsToOldestUpdatedFirstAndTwentyRows() throws Exception {
         UUID churchId = UUID.randomUUID();
         Instant oldest = Instant.parse("2026-01-01T10:00:00Z");

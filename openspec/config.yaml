@@ -13,9 +13,11 @@ context: |
   - MapStruct 1.6, Lombok, SpringDoc OpenAPI, ArchUnit 1.3, JUnit 5/Mockito, Datafaker
   - Terraform (mrparkers/keycloak) provisions the realm, clients, roles, and groups
 
-  Architecture — docs/adr/ is the source of truth (ADRs 0001-0017). Link ADRs by
-  number instead of restating decisions. Style: modular monolith with hexagonal
-  layering inside each module (domain, application, infrastructure).
+  Architecture — docs/adr/ is the source of truth (ADRs 0001-0019). Link ADRs by
+  number instead of restating decisions. Style: modular monolith; each direct
+  subpackage is a Spring Modulith module, `{module}/` is its public API, and
+  `{module}.internal/` is its implementation (enforced by
+  ApplicationModules.verify()).
   - ADR-0001: modular monolith; each direct subpackage is a Spring Modulith module
   - ADR-0002: public module API in `{module}/`, implementation in `{module}.internal/`
   - ADR-0003: each church IS the tenant; Church.id is the organization_id
@@ -33,6 +35,8 @@ context: |
   - ADR-0015: SpringDoc OpenAPI with a global bearer-jwt security scheme
   - ADR-0016: four test levels — unit, integration (real PostgreSQL; Keycloak for identity flows), module, ArchUnit
   - ADR-0017: Maven plus multi-stage Docker, GitHub Actions, and Terraform-provisioned Keycloak
+  - ADR-0018: separate write (`Post*`) and read DTOs; list responses use query-shaped read models
+  - ADR-0019: paged search uses `PageResponse`, filter records, `PageableSortResolver` + `SortResolver` whitelists, default `audit.updatedAt,asc`, and empty-page semantics for cross-church filters
 
   Domain: multi-tenant church administration (churches, congregations, users; members,
   families, groups, events, and donations later). Data outside the caller's organization
@@ -43,7 +47,8 @@ context: |
   - Organization-scoped services always compare the JWT org id to the entity's church/org id
   - Controllers return ResponseEntity<T>; @OrganizationId parameters are UUID
   - Services, repositories, mappers, and controllers live in `{module}.internal/`
-  - Package-private services and repositories unless a framework requires public visibility
+  - Java visibility inside `{module}.internal/` is unrestricted when needed by sibling internal subpackages, frameworks, or tests; cross-module access is governed by Spring Modulith (`ApplicationModules.verify()`)
+  - Separate write (`Post*`) and read DTOs; list responses use query-shaped read models and `PageResponse<T>`; follow ADR-0019 for paged search/filtering/sorting
   - Address is optional in creation DTOs; use null when no address is provided
   - Never log or expose secrets, tokens, passwords, or personal data
   - New entities require a Flyway migration with matching audit columns and constraints
@@ -54,9 +59,10 @@ context: |
   - New code follows AGENTS.md templates and the existing module patterns
   - Before committing, run ./mvnw clean compile and ./mvnw test -Dtest=ArchitectureTest
 
-  Current status: church creation and user management are implemented, including Keycloak
-  provisioning and the ChurchCreated -> identity event flow. Known gaps are tracked in
-  docs/adr/README.md (CORS, actuator/health, pagination, event retry/DLQ, secret management,
+  Current status: church creation, user management (including Keycloak provisioning and the
+  ChurchCreated -> identity event flow), and membership (statuses, families, people, including
+  paged search) are implemented. Known gaps are tracked in docs/adr/README.md (CORS,
+  actuator/health, remaining pagination, search indexes, event retry/DLQ, secret management,
   and the missing cross-schema FK on users.church_id).
 
 # Per-artifact rules (optional)
@@ -77,8 +83,10 @@ rules:
   design:
     - Always include a Non-Goals section
     - Reference ADRs by number instead of re-deriving architectural rationale
-    - Respect Spring Modulith module boundaries and the public API vs `{module}.internal/` split
+    - Respect Spring Modulith module boundaries and the public API vs `{module}.internal/` split (ADR-0002)
     - Use immutable record DTOs, UUID ids with an embedded `Audit`, composition over inheritance, and MapStruct mapping
+    - For paged list/search designs, follow ADR-0019 (PageResponse, filter record, SortResolver whitelist, query-shaped list DTOs, query-count tests)
+    - Keep write and read DTOs separate per ADR-0018
     - Cover security, validation, database constraints, and cross-module event behavior
     - Explicitly address ADR-0003 (tenant), ADR-0004 (org scope), ADR-0005 (404), and ADR-0012 (events) when relevant
     - Address fields are optional in creation DTOs; use null when no address is provided
@@ -89,18 +97,19 @@ rules:
     - Place Flyway migrations and public contracts (DTOs/events) before their consumers
     - "End every change with verification tasks: ./mvnw clean compile, ./mvnw test -Dtest=ArchitectureTest, and the relevant test suite"
     - Run the full ./mvnw test suite when behavior changes; integration tests require PostgreSQL and Keycloak
-    - Follow existing Lombok, MapStruct, package-private service/repository, and naming conventions
+    - Follow existing Lombok, MapStruct, and naming conventions; do not require package-private services/repositories (see ADR-0002)
+    - Follow ADR-0018 for write/read DTO separation and ADR-0019 for paged search/filtering/sorting when applicable
 
 # Per-operation advisory guidance (optional)
 operations:
   apply:
     guidance:
-      - Follow AGENTS.md templates and the existing module patterns
-      - Run ./mvnw clean compile and ./mvnw test -Dtest=ArchitectureTest before considering work complete
+      - Follow AGENTS.md templates, the existing module patterns, and .agents/skills/church-crm-backend/SKILL.md
+      - Run ./mvnw clean compile and ./mvnw test -Dtest=ArchitectureTest,ChurchCrmApiApplicationTests before considering work complete
       - Run the full ./mvnw test suite when behavior changes; integration tests require PostgreSQL and Keycloak
       - Never log or expose secrets or sensitive data
   archive:
     guidance:
       - Confirm all tasks are complete and the implemented behavior matches the archived specs
-      - Confirm all 8 ArchUnit rules and spec validation pass before archiving
+      - Confirm all 8 ArchUnit rules, ApplicationModules.verify(), and spec validation pass before archiving
       - Update docs/adr/README.md known gaps if the change resolves or introduces one

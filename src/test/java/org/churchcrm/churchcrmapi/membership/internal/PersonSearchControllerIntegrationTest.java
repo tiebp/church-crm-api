@@ -159,6 +159,29 @@ class PersonSearchControllerIntegrationTest {
     }
 
     @Test
+    void searchMatchesMiddleAndLastNameCaseInsensitively() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        createStatus(churchId, "member", "Member", true);
+        UUID janeId = createPerson(churchId, familyId, "Jane", "Ann", "Doe", "wife", "member");
+        UUID johnId = createPerson(churchId, familyId, "John", "Bob", "Smith", "husband", "member");
+
+        mockMvc.perform(get("/membership/people")
+                        .with(user(churchId))
+                        .param("name", "ANN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(janeId.toString()));
+
+        mockMvc.perform(get("/membership/people")
+                        .with(user(churchId))
+                        .param("name", "sMiTh"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(johnId.toString()));
+    }
+
+    @Test
     void searchFiltersByFamilyFamilyRoleAndStatusCode() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyA = createFamily(churchId, "Doe Family");

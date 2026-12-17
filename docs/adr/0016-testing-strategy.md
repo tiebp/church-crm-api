@@ -20,7 +20,9 @@ Use four complementary levels of testing:
 1. **Unit tests** (`*Test.java`, package-private, Mockito):
    - entities/factories (`ChurchTest`), services (`UserServiceTest`),
      controllers with mocked services (`UserControllerTest`,
-     `OrganizationControllerTest`).
+     `OrganizationControllerTest`);
+   - sort resolvers (`FamilySortResolverTest`, `PersonSortResolverTest`) and
+     other pure helpers.
 2. **Integration tests** (`*IntegrationTest.java`, `@SpringBootTest` +
    `@AutoConfigureMockMvc`):
    - full HTTP stack against a real PostgreSQL and Keycloak;
@@ -29,14 +31,21 @@ Use four complementary levels of testing:
    - JWTs built with `JwtTestDsl` (organization claim + roles);
    - `@Transactional` rollback for most tests, with
      `Propagation.NOT_SUPPORTED` where async events must commit;
-   - polling helpers (`awaitUser`) for eventual consistency.
+   - polling helpers (`awaitUser`) for eventual consistency;
+   - query-count tests (`PersonSearchQueryCountTest`, `FamilyGetQueryCountTest`)
+     enable Hibernate statistics and assert constant SQL statement counts for
+     paged/association reads;
+   - OpenAPI and schema tests (`*OpenApiTest`, `*SchemaTest`) inspect the
+     generated spec and serialized contract shapes.
 3. **Module tests** (`@ApplicationModuleTest` + `Scenario`):
    - verify event publication/consumption within and across module slices
      (`ChurchCreatedEventTest`, `IdentityEventIntegrationTest`);
    - `TestAuditingConfig` is imported because module slices do not load the
      production auditing configuration.
 4. **Architecture tests** (ArchUnit + `ApplicationModules.verify()`):
-   - the eight design rules (ADR-0014) and Spring Modulith module boundaries.
+   - the eight design rules (ADR-0014) in `ArchitectureTest` and Spring
+     Modulith module boundaries via `ApplicationModules.verify()` in
+     `ChurchCrmApiApplicationTests`.
 
 Supporting tools: **Datafaker** for unique test data, `JwtTestDsl` for tokens,
 `TestAuditingConfig` for slice auditing.
@@ -89,6 +98,15 @@ CI runs the integration suite with dockerized PostgreSQL and Keycloak
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/integration/UserCreationIntegrationTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/organization/internal/integration/ChurchCreatedEventTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/integration/IdentityEventIntegrationTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySortResolverTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolverTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySearchControllerIntegrationTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonSearchControllerIntegrationTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonSearchQueryCountTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilyGetQueryCountTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilyOpenApiTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonOpenApiTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/ChurchCrmApiApplicationTests.java`
 - `src/test/java/org/churchcrm/churchcrmapi/utils/JwtTestDsl.java`
 - `src/test/java/org/churchcrm/churchcrmapi/utils/TestAuditingConfig.java`
 - `.github/workflows/ci.yml`

@@ -35,6 +35,9 @@ Adopt a uniform entity convention, enforced by ArchUnit:
   (`@EnableJpaAuditing(auditorAwareRef = "auditorProvider")`).
 - `AuditorProvider` reads the current principal from the `SecurityContext` and
   returns empty when unauthenticated.
+- The embedded `audit.updatedAt` path is the default paged-search sort and final
+  tie-breaker (`audit.updatedAt,asc`) per ADR-0019; changing the `Audit` shape
+  changes that contract.
 
 ## Consequences
 
@@ -56,6 +59,8 @@ Adopt a uniform entity convention, enforced by ArchUnit:
   import `TestAuditingConfig` or auditing silently does nothing.
 - The `User` entity's externally assigned id and `isNew()` override are a
   special case that must be understood.
+- Paged search default ordering is coupled to `Audit.updatedAt`; renaming or
+  moving audit fields requires updating `SortDefaults` and sort resolver tests.
 
 ### Risks and follow-ups
 
@@ -88,3 +93,7 @@ Adopt a uniform entity convention, enforced by ArchUnit:
 - `src/test/java/org/churchcrm/churchcrmapi/arch/ArchitectureTest.java`
   (rules 1–6)
 - `src/test/java/org/churchcrm/churchcrmapi/utils/TestAuditingConfig.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/SortDefaults.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolver.java`
+- `docs/adr/0019-paged-search-filtering-and-sorting.md`

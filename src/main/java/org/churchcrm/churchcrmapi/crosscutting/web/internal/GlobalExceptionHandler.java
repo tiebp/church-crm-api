@@ -175,7 +175,7 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
     }
 
     @ExceptionHandler(InvalidSortException.class)
-    public ProblemDetail handleUnauthorizedException(InvalidSortException ex, WebRequest request) {
+    public ProblemDetail handleInvalidSortException(InvalidSortException ex, WebRequest request) {
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
                 HttpStatus.BAD_REQUEST,
                 ex.getMessage()

@@ -4,6 +4,7 @@ import lombok.AccessLevel;
 import lombok.NoArgsConstructor;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.util.Locale;
 import java.util.UUID;
 
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
@@ -18,13 +19,14 @@ public class FamilySpecification {
         };
     }
 
-    public static Specification<Family> byName(String name){
+    public static Specification<Family> byName(String name) {
         return (root, query, criteriaBuilder) -> {
-            if(name == null || name.isEmpty()){
-                return null;
+            if (name == null || name.trim().isEmpty()) {
+                return criteriaBuilder.conjunction();
             }
 
-            return criteriaBuilder.like(root.get(Family_.NAME), name);
+            String pattern = "%" + name.trim().toLowerCase(Locale.ROOT) + "%";
+            return criteriaBuilder.like(criteriaBuilder.lower(root.get(Family_.NAME)), pattern);
         };
     }
 }

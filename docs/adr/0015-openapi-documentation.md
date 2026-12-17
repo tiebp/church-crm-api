@@ -23,6 +23,10 @@ Generate OpenAPI documentation from the code with **SpringDoc**:
 - DTOs and records carry `@Schema` descriptions and examples.
 - Controllers carry `@Operation`, `@ApiResponses`, `@Parameter`, and
   `@SecurityRequirement` annotations.
+- Paged search endpoints use `@PaginationQueryParams` and an explicit
+  `@Parameter` for the sort whitelist, bind immutable `*SearchFilter` records
+  with `@ParameterObject @ModelAttribute`, and hide the framework `Pageable`
+  parameter so OpenAPI shows only the public paging/sort contract (ADR-0019).
 - Swagger UI is available at `/swagger-ui.html`; the raw spec at `/api-docs`.
 - Spring Security permits the documentation endpoints without authentication.
 - Swagger UI is configured with the `church-cms-ui` OAuth client (PKCE) so
@@ -51,6 +55,8 @@ Generate OpenAPI documentation from the code with **SpringDoc**:
   changes.
 - Ensure new endpoints include `@Operation`/`@ApiResponses`; there is no
   ArchUnit rule for this yet.
+- Ensure paged endpoints document one-based `page`/`pageSize` request
+  parameters and the zero-based `page` in `PageResponse` (ADR-0019).
 - The Swagger UI OAuth client secret is configured in `application.yml`; move
   it to a secret for non-local environments.
 
@@ -67,6 +73,11 @@ Generate OpenAPI documentation from the code with **SpringDoc**:
 - `src/main/resources/application.yml` — `springdoc.*`
 - `src/main/java/org/churchcrm/churchcrmapi/organization/internal/OrganizationController.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/UserController.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/PaginationQueryParams.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/FamilySearchFilter.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/PersonSearchFilter.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyController.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonController.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/security/SecurityConfig.java`
   (permitted docs paths)
 - `pom.xml` — `springdoc-openapi-starter-webmvc-ui`

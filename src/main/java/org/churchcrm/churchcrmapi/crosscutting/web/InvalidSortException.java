@@ -5,7 +5,7 @@ import lombok.Getter;
 import java.util.Set;
 
 @Getter
-public final class InvalidSortException extends RuntimeException {
+public final class InvalidSortException extends ValidationException {
     private final Set<String> allowedFields;
 
     public InvalidSortException(String message) {

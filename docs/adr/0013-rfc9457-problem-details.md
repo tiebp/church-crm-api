@@ -24,12 +24,15 @@ and a single global handler:
   - `ConflictException` → 409
   - `ForbiddenException` → 403
   - `UnauthorizedException` (security package) → 401
+  - `InvalidSortException` extends `ValidationException`; its dedicated handler
+    returns 400 with title `Invalid Sort Parameter` and an `allowedFields`
+    property listing valid sort names (ADR-0019)
 - `GlobalExceptionHandler` (`@RestControllerAdvice`, extends
   `ResponseEntityExceptionHandler`) maps each type to a `ProblemDetail` with
   `title`, `detail`, `type` (`about:blank`), and a `timestamp` property.
 - Extra, non-sensitive properties are added where useful:
   `fieldErrors`, `conflictType`, `conflictValue`, `requiredPermission`,
-  `resource`.
+  `resource`, `allowedFields`.
 - Spring's `MethodArgumentNotValidException` is converted to a 400 with
   `fieldErrors`.
 - `AccessDeniedException` is mapped to a generic 403.
@@ -43,6 +46,8 @@ and a single global handler:
 ### Positive
 
 - One error shape for every endpoint and every client.
+- Invalid sort parameters return a client-actionable 400 with the allowed sort
+  field list.
 - Field-level validation feedback is preserved for form UIs.
 - Sensitive internals are not exposed; details are logged server-side.
 - Consistent with the 404-not-403 policy (ADR-0005).
@@ -79,4 +84,6 @@ and a single global handler:
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/NotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ConflictException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ForbiddenException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/InvalidSortException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/SortValidator.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/security/UnauthorizedException.java`

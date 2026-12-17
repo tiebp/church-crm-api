@@ -100,5 +100,10 @@ flattening.
 - `src/main/java/org/churchcrm/churchcrmapi/membership/PersonNameDto.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/PersonContactInfoDto.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/PersonMembershipInfoDto.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/FamilyMapper.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/PersonMapper.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/FamilySummaryDto.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/PersonListItemDto.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/PersonListMembershipInfoDto.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/FamilySearchFilter.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/PersonSearchFilter.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyMapper.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonMapper.java`
