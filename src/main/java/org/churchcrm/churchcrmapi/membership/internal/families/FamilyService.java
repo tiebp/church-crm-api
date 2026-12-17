@@ -8,16 +8,13 @@ import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.FamilySummaryDto;
-import org.churchcrm.churchcrmapi.membership.PersonDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
-import org.churchcrm.churchcrmapi.membership.internal.people.PersonMapper;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -34,7 +31,6 @@ public class FamilyService {
 
     private final FamilyRepository repository;
     private final FamilyMapper mapper;
-    private final PersonMapper personMapper;
     private final FamilySortResolver familySortResolver;
 
     /**
@@ -62,7 +58,7 @@ public class FamilyService {
 
         log.info("Created Family: id={}, church={}", entity.getId(), churchId);
 
-        return mapper.toDto(entity, List.of());
+        return mapper.toDto(entity);
     }
 
     /**
@@ -70,15 +66,10 @@ public class FamilyService {
      * Returns 404 when the family does not exist or belongs to another church.
      */
     public FamilyDto getById(UUID id, UUID churchId) {
-        Family family = repository.findWithRosterByChurchIdAndId(churchId, id)  
+        Family family = repository.findWithRosterByChurchIdAndId(churchId, id)
                 .orElseThrow(() -> new FamilyNotFoundException(id));
 
-        List<PersonDto> roster = family.getPeople().stream()
-                .sorted(PersonMapper.ROSTER_ORDER)
-                .map(person -> personMapper.toDto(person, family.getName()))
-                .toList();
-
-        return mapper.toDto(family, roster);
+        return mapper.toDto(family);
     }
 
     /**

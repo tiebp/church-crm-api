@@ -1,6 +1,5 @@
 package org.churchcrm.churchcrmapi.membership.internal.people;
 
-import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
 import org.churchcrm.churchcrmapi.crosscutting.utils.StringUtils;
 import org.churchcrm.churchcrmapi.crosscutting.web.GenericConjunction;
 import org.churchcrm.churchcrmapi.membership.*;
@@ -9,6 +8,7 @@ import org.mapstruct.Mapping;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.util.Comparator;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -31,9 +31,8 @@ public interface PersonMapper {
 
     /**
      * Converts the create request to an entity.
-     * Ignores server-controlled fields (id, audit, churchId).
-     * The family id is mapped from the request; the service resolves and
-     * verifies the family before persisting.
+     * Ignores server-controlled fields (id, audit, churchId, family, membershipStatus).
+     * The service resolves and verifies the family and status before persisting.
      */
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "audit", ignore = true)
@@ -44,12 +43,57 @@ public interface PersonMapper {
 
     PersonName toName(PostPersonNameDto dto);
 
-    default FamilyRole toFamilyRole(FamilyRoleDto role) {
-        return role == null ? null : FamilyRole.fromCode(role.code());
-    }
+    PersonNameDto toNameDto(PersonName name);
 
-    default FamilyRoleDto toFamilyRoleDto(FamilyRole role) {
-        return role == null ? null : FamilyRoleDto.fromCode(role.code());
+    FamilyRole toFamilyRole(FamilyRoleDto role);
+
+    FamilyRoleDto toFamilyRoleDto(FamilyRole role);
+
+    @Mapping(target = "socialNetworks", source = "socialNetwork")
+    PersonContactInfo toContactInfo(PostPersonContactInfoDto dto);
+
+    @Mapping(target = "socialNetwork", source = "socialNetworks")
+    PersonContactInfoDto toContactInfoDto(PersonContactInfo contactInfo);
+
+    PersonMembershipInfo toMembershipInfo(PostPersonMembershipInfoDto dto);
+
+    /**
+     * Converts entity to DTO using the joined family and membership status.
+     */
+    @Mapping(target = "familyName", source = "family.name")
+    @Mapping(target = "membershipInfo", source = "entity",
+            conditionExpression = "java(entity.getMembershipInfo() != null)")
+    @Mapping(target = "createdBy", source = "audit.createdBy")
+    @Mapping(target = "createdAt", source = "audit.createdAt")
+    @Mapping(target = "updatedBy", source = "audit.updatedBy")
+    @Mapping(target = "updatedAt", source = "audit.updatedAt")
+    PersonDto toDto(Person entity);
+
+    /**
+     * Converts entity to the person list read model using the joined
+     * family and membership status.
+     */
+    @Mapping(target = "familyName", source = "family.name")
+    @Mapping(target = "membershipInfo", source = "entity",
+            conditionExpression = "java(entity.getMembershipInfo() != null)")
+    PersonListItemDto toListItem(Person entity);
+
+    @Mapping(target = ".", source = "membershipInfo")
+    @Mapping(target = "statusLabel", source = "membershipStatus.label")
+    PersonMembershipInfoDto toMembershipInfoDto(Person entity);
+
+    @Mapping(target = ".", source = "membershipInfo")
+    @Mapping(target = "statusLabel", source = "membershipStatus.label")
+    PersonListMembershipInfoDto toListMembershipInfoDto(Person entity);
+
+    default List<PersonDto> toDtoList(List<Person> people) {
+        if (people == null) {
+            return null;
+        }
+        return people.stream()
+                .sorted(ROSTER_ORDER)
+                .map(this::toDto)
+                .toList();
     }
 
     default Specification<Person> toSpecification(PersonSearchFilter filter, UUID churchId) {
@@ -63,114 +107,5 @@ public interface PersonMapper {
                 .and(PersonSpecification.byFamilyRole(toFamilyRole(filter.familyRole())))
                 .and(PersonSpecification.byStatusCode(
                         StringUtils.normalize(filter.statusCode())));
-    }
-
-    @Mapping(target = "socialNetworks", source = "socialNetwork")
-    PersonContactInfo toContactInfo(PostPersonContactInfoDto dto);
-
-    PersonMembershipInfo toMembershipInfo(PostPersonMembershipInfoDto dto);
-
-    PersonNameDto toNameDto(PersonName name);
-
-    @Mapping(target = "socialNetwork", source = "socialNetworks")
-    PersonContactInfoDto toContactInfoDto(PersonContactInfo contactInfo);
-
-    /**
-     * Converts entity to DTO using the resolved family name and joined status label.
-     */
-    default PersonDto toDto(Person entity, String familyName) {
-        if (entity == null) {
-            return null;
-        }
-
-        String statusLabel = entity.getMembershipStatus() == null
-                ? null
-                : entity.getMembershipStatus().getLabel();
-
-        return toDto(entity, familyName, statusLabel);
-    }
-
-    /**
-     * Converts entity to DTO using the resolved family name and status label.
-     */
-    default PersonDto toDto(Person entity, String familyName, String statusLabel) {
-        if (entity == null) {
-            return null;
-        }
-
-        PersonContactInfoDto contactInfo = toContactInfoDto(entity.getContactInfo());
-        PersonMembershipInfoDto membershipInfo = toMembershipInfoDto(entity.getMembershipInfo(), statusLabel);
-        Audit audit = entity.getAudit();
-
-        return new PersonDto(
-                entity.getId(),
-                entity.getChurchId(),
-                entity.getFamilyId(),
-                familyName,
-                toNameDto(entity.getName()),
-                toFamilyRoleDto(entity.getFamilyRole()),
-                entity.getDateOfBirth(),
-                contactInfo,
-                membershipInfo,
-                audit == null ? null : audit.getCreatedBy(),
-                audit == null ? null : audit.getCreatedAt(),
-                audit == null ? null : audit.getUpdatedBy(),
-                audit == null ? null : audit.getUpdatedAt());
-    }
-
-    /**
-     * Converts an entity to the person list read model using the joined
-     * family and membership status.
-     */
-    default PersonListItemDto toListItem(Person entity) {
-        if (entity == null) {
-            return null;
-        }
-
-        String familyName = entity.getFamily() == null ? null : entity.getFamily().getName();
-        String statusLabel = entity.getMembershipStatus() == null
-                ? null
-                : entity.getMembershipStatus().getLabel();
-
-        return toListItem(entity, familyName, statusLabel);
-    }
-
-    /**
-     * Converts entity to the person list read model using the resolved
-     * family name and status label.
-     */
-    default PersonListItemDto toListItem(Person entity, String familyName, String statusLabel) {
-        if (entity == null) {
-            return null;
-        }
-
-        PersonMembershipInfo membershipInfo = entity.getMembershipInfo();
-        PersonListMembershipInfoDto listMembershipInfo = membershipInfo == null
-                ? null
-                : new PersonListMembershipInfoDto(membershipInfo.getStatusCode(), statusLabel);
-
-        return new PersonListItemDto(
-                entity.getId(),
-                toNameDto(entity.getName()),
-                entity.getFamilyId(),
-                familyName,
-                toFamilyRoleDto(entity.getFamilyRole()),
-                entity.getDateOfBirth(),
-                listMembershipInfo);
-    }
-
-    default PersonMembershipInfoDto toMembershipInfoDto(
-            PersonMembershipInfo membershipInfo,
-            String statusLabel) {
-        if (membershipInfo == null) {
-            return null;
-        }
-
-        return new PersonMembershipInfoDto(
-                membershipInfo.getStatusCode(),
-                membershipInfo.getBaptismDate(),
-                membershipInfo.getMembershipDate(),
-                membershipInfo.getFriendDate(),
-                statusLabel);
     }
 }

@@ -363,11 +363,9 @@ class PersonServiceTest {
         UUID familyId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
         Person person = person(churchId, familyId, personId, "member");
+        person.setFamily(family(churchId, familyId, "Doe Family"));
+        person.setMembershipStatus(status("member", "Member"));
         when(repository.findByChurchIdAndId(churchId, personId)).thenReturn(Optional.of(person));
-        when(familyRepository.findByChurchIdAndId(churchId, familyId))
-                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
-        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "member"))
-                .thenReturn(Optional.of(status("member", "Member")));
 
         var result = service.getById(personId, churchId);
 
@@ -376,6 +374,7 @@ class PersonServiceTest {
         assertThat(result.familyName()).isEqualTo("Doe Family");
         assertThat(result.membershipInfo().statusCode()).isEqualTo("member");
         assertThat(result.membershipInfo().statusLabel()).isEqualTo("Member");
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
     }
 
     @Test
@@ -383,18 +382,18 @@ class PersonServiceTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
-        when(repository.findByChurchIdAndId(churchId, personId))
-                .thenReturn(Optional.of(person(churchId, familyId, personId, "retired")));
-        when(familyRepository.findByChurchIdAndId(churchId, familyId))
-                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+        Person person = person(churchId, familyId, personId, "retired");
+        person.setFamily(family(churchId, familyId, "Doe Family"));
         MembershipStatus inactive = status("retired", "Retired");
         inactive.setActive(false);
-        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "retired"))
-                .thenReturn(Optional.of(inactive));
+        person.setMembershipStatus(inactive);
+        when(repository.findByChurchIdAndId(churchId, personId))
+                .thenReturn(Optional.of(person));
 
         var result = service.getById(personId, churchId);
 
         assertThat(result.membershipInfo().statusLabel()).isEqualTo("Retired");
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
     }
 
     @Test
@@ -402,16 +401,15 @@ class PersonServiceTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
+        Person person = person(churchId, familyId, personId, "missing");
+        person.setFamily(family(churchId, familyId, "Doe Family"));
         when(repository.findByChurchIdAndId(churchId, personId))
-                .thenReturn(Optional.of(person(churchId, familyId, personId, "missing")));
-        when(familyRepository.findByChurchIdAndId(churchId, familyId))
-                .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
-        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "missing"))
-                .thenReturn(Optional.empty());
+                .thenReturn(Optional.of(person));
 
         var result = service.getById(personId, churchId);
 
         assertThat(result.membershipInfo().statusLabel()).isNull();
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
     }
 
     @Test
@@ -419,15 +417,15 @@ class PersonServiceTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
+        Person person = person(churchId, familyId, personId, "member");
+        person.setMembershipStatus(status("member", "Member"));
         when(repository.findByChurchIdAndId(churchId, personId))
-                .thenReturn(Optional.of(person(churchId, familyId, personId, "member")));
-        when(familyRepository.findByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
-        when(membershipStatusRepository.findByChurchIdAndCode(churchId, "member"))
-                .thenReturn(Optional.of(status("member", "Member")));
+                .thenReturn(Optional.of(person));
 
         var result = service.getById(personId, churchId);
 
         assertThat(result.familyName()).isNull();
+        verifyNoInteractions(familyRepository, membershipStatusRepository);
     }
 
     @Test

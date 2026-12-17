@@ -18,7 +18,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -72,40 +71,27 @@ public class PersonService {
 
         Person entity = mapper.toEntity(dto);
         entity.setChurchId(churchId);
-        entity.setFamilyId(dto.familyId());
+        entity.setFamily(family);
+        entity.setMembershipStatus(status);
 
         Person saved = repository.saveAndFlush(entity);
 
         log.info("Created Person: id={}, church={}", saved.getId(), churchId);
 
-        return mapper.toDto(saved, family.getName(), status.getLabel());
+        return mapper.toDto(saved);
     }
 
     /**
      * Gets a person by id scoped to the caller's church.
-     * Resolves the current family name and status label, including inactive
-     * statuses. Returns 404 when the person does not exist or belongs to
-     * another church.
+     * Family name and status label (including inactive statuses) are loaded
+     * through the repository entity graph in a single query. Returns 404 when
+     * the person does not exist or belongs to another church.
      */
     public PersonDto getById(UUID id, UUID churchId) {
         Person person = repository.findByChurchIdAndId(churchId, id)
                 .orElseThrow(() -> new PersonNotFoundException(id));
 
-        String familyName = familyRepository.findByChurchIdAndId(churchId, person.getFamilyId())
-                .map(Family::getName)
-                .orElse(null);
-
-        String statusCode = person.getMembershipInfo() == null
-                ? null
-                : person.getMembershipInfo().getStatusCode();
-
-        String statusLabel = statusCode == null
-                ? null
-                : membershipStatusRepository.findByChurchIdAndCode(churchId, statusCode)
-                        .map(MembershipStatus::getLabel)
-                        .orElse(null);
-
-        return mapper.toDto(person, familyName, statusLabel);
+        return mapper.toDto(person);
     }
 
     /**
@@ -120,13 +106,7 @@ public class PersonService {
                 mapper.toSpecification(filter, churchId),
                 pageable);
 
-        List<PersonListItemDto> summaries = people
-                .getContent()
-                .stream()
-                .map(mapper::toListItem)
-                .toList();
-
-        return PageResponse.of(summaries, people);
+        return PageResponse.from(people.map(mapper::toListItem));
     }
 
     private void validateBusinessRules(PostPersonDto dto) {

@@ -2,6 +2,7 @@ package org.churchcrm.churchcrmapi.membership.internal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import jakarta.persistence.EntityManager;
 import org.churchcrm.churchcrmapi.membership.PersonDto;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
@@ -45,6 +46,9 @@ class PersonControllerIntegrationTest {
 
     @Autowired
     private PersonRepository personRepository;
+
+    @Autowired
+    private EntityManager entityManager;
 
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -574,6 +578,7 @@ class PersonControllerIntegrationTest {
         person.setFamilyRole(FamilyRole.OTHER);
         person.setMembershipInfo(new PersonMembershipInfo("retired", null, null, null));
         UUID personId = personRepository.saveAndFlush(person).getId();
+        entityManager.clear();
 
         mockMvc.perform(get("/membership/people/" + personId)
                         .with(user(churchId)))

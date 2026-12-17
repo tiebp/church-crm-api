@@ -47,10 +47,10 @@ class FamilyServiceTest {
     private FamilyRepository repository;
 
     @Spy
-    private FamilyMapper mapper = new FamilyMapperImpl();
+    private PersonMapper personMapper = new PersonMapperImpl();
 
     @Spy
-    private PersonMapper personMapper = new PersonMapperImpl();
+    private FamilyMapper mapper = new FamilyMapperImpl(personMapper);
 
     @Spy
     private FamilySortResolver familySortResolver = new FamilySortResolver();
@@ -176,6 +176,11 @@ class FamilyServiceTest {
         Person wife = person(churchId, familyId, wifeId, "wife", "Jane", "Doe", "guest");
         Person husband = person(churchId, familyId, husbandId, "husband", "John", "Doe", "member");
         Person childAmy = person(churchId, familyId, childAmyId, "child", "Amy", "Doe", "member");
+        other.setFamily(family);
+        childZoe.setFamily(family);
+        wife.setFamily(family);
+        husband.setFamily(family);
+        childAmy.setFamily(family);
 
         childZoe.setMembershipStatus(status("member", "Member"));
         wife.setMembershipStatus(status("guest", "Guest"));

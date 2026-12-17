@@ -9,11 +9,14 @@ import org.churchcrm.churchcrmapi.membership.PostPersonContactInfoDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -29,6 +32,8 @@ class PersonMapperTest {
         entity.setId(UUID.randomUUID());
         entity.setChurchId(UUID.randomUUID());
         entity.setFamilyId(UUID.randomUUID());
+        entity.setFamily(family("Doe Family"));
+        entity.setMembershipStatus(status("member", "Member"));
         entity.setName(new PersonName("Jane", "Ann", "Doe"));
         entity.setFamilyRole(FamilyRole.WIFE);
         entity.setDateOfBirth(LocalDate.of(1985, 4, 12));
@@ -50,7 +55,7 @@ class PersonMapperTest {
         audit.setUpdatedBy("admin");
         entity.setAudit(audit);
 
-        var dto = mapper.toDto(entity, "Doe Family", "Member");
+        var dto = mapper.toDto(entity);
 
         assertThat(dto.id()).isEqualTo(entity.getId());
         assertThat(dto.churchId()).isEqualTo(entity.getChurchId());
@@ -79,7 +84,7 @@ class PersonMapperTest {
         entity.setName(new PersonName(null, null, "Doe"));
         entity.setMembershipInfo(new PersonMembershipInfo("guest", null, null, null));
 
-        var dto = mapper.toDto(entity, "Doe Family", "Guest");
+        var dto = mapper.toDto(entity);
 
         assertThat(dto.contactInfo()).isNull();
     }
@@ -92,10 +97,18 @@ class PersonMapperTest {
                 null, null, null, "jane.doe@example.com", null));
         entity.setMembershipInfo(new PersonMembershipInfo("guest", null, null, null));
 
-        var dto = mapper.toDto(entity, "Doe Family", "Guest");
+        var dto = mapper.toDto(entity);
 
         assertThat(dto.contactInfo()).isNotNull();
         assertThat(dto.contactInfo().socialNetwork()).isNull();
+    }
+
+    @Test
+    void toDtoLeavesMembershipInfoNullWhenEntityHasNone() {
+        var entity = new Person();
+        entity.setName(new PersonName(null, null, "Doe"));
+
+        assertThat(mapper.toDto(entity).membershipInfo()).isNull();
     }
 
     @Test
@@ -103,6 +116,8 @@ class PersonMapperTest {
         var entity = new Person();
         entity.setId(UUID.randomUUID());
         entity.setFamilyId(UUID.randomUUID());
+        entity.setFamily(family("Doe Family"));
+        entity.setMembershipStatus(status("member", "Member"));
         entity.setName(new PersonName("Jane", "Ann", "Doe"));
         entity.setFamilyRole(FamilyRole.WIFE);
         entity.setDateOfBirth(LocalDate.of(1985, 4, 12));
@@ -114,7 +129,7 @@ class PersonMapperTest {
                 LocalDate.of(2010, 6, 20),
                 LocalDate.of(2019, 1, 1)));
 
-        var dto = mapper.toListItem(entity, "Doe Family", "Member");
+        var dto = mapper.toListItem(entity);
 
         assertThat(dto.id()).isEqualTo(entity.getId());
         assertThat(dto.name()).isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
@@ -131,10 +146,25 @@ class PersonMapperTest {
         var entity = new Person();
         entity.setName(new PersonName(null, null, "Doe"));
 
-        var dto = mapper.toListItem(entity, null, null);
+        var dto = mapper.toListItem(entity);
 
         assertThat(dto.familyName()).isNull();
         assertThat(dto.membershipInfo()).isNull();
+    }
+
+    @Test
+    void toDtoListSortsByRosterOrder() {
+        var family = family("Doe Family");
+        var other = person(family, FamilyRole.OTHER, "Bob", "Smith");
+        var child = person(family, FamilyRole.CHILD, "Zoe", "Zed");
+        var childAmy = person(family, FamilyRole.CHILD, "Amy", "Doe");
+        var wife = person(family, FamilyRole.WIFE, "Jane", "Doe");
+        var husband = person(family, FamilyRole.HUSBAND, "John", "Doe");
+
+        var dtos = mapper.toDtoList(List.of(other, child, wife, husband, childAmy));
+
+        assertThat(dtos).extracting(dto -> dto.name().firstName())
+                .containsExactly("John", "Jane", "Amy", "Zoe", "Bob");
     }
 
     @Test
@@ -188,5 +218,29 @@ class PersonMapperTest {
         var entity = mapper.toEntity(dto);
 
         assertThat(entity.getContactInfo()).isNull();
+    }
+
+    private Family family(String name) {
+        Family family = new Family();
+        family.setName(name);
+        return family;
+    }
+
+    private MembershipStatus status(String code, String label) {
+        MembershipStatus status = new MembershipStatus();
+        status.setCode(code);
+        status.setLabel(label);
+        return status;
+    }
+
+    private Person person(Family family, FamilyRole role, String firstName, String lastName) {
+        Person person = new Person();
+        person.setId(UUID.randomUUID());
+        person.setFamilyId(family.getId());
+        person.setFamily(family);
+        person.setName(new PersonName(firstName, null, lastName));
+        person.setFamilyRole(role);
+        person.setMembershipInfo(new PersonMembershipInfo("member", null, null, null));
+        return person;
     }
 }

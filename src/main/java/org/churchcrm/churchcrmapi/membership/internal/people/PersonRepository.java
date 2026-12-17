@@ -23,6 +23,7 @@ public interface PersonRepository extends JpaRepository<Person, UUID>, JpaSpecif
     @EntityGraph(attributePaths = {"family", "membershipStatus"})
     Page<Person> findAll(Specification<Person> spec, Pageable pageable);
 
+    @EntityGraph(attributePaths = {"family", "membershipStatus"})
     Optional<Person> findByChurchIdAndId(UUID churchId, UUID id);
 
     List<Person> findByChurchIdAndFamilyId(UUID churchId, UUID familyId);
