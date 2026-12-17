@@ -2,7 +2,6 @@ package org.churchcrm.churchcrmapi.membership.internal.families;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictSafeSave;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConstraintViolationResolver;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageResponse;
@@ -11,6 +10,10 @@ import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.FamilySummaryDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -41,11 +44,7 @@ public class FamilyService {
     @Transactional
     public FamilyDto create(PostFamilyDto dto, UUID churchId) {
         if (repository.existsByChurchIdAndNameIgnoreCase(churchId, dto.name())) {
-            throw new ConflictException(
-                    "Family with this name already exists in this church",
-                    "name",
-                    dto.name()
-            );
+            throw new FamilyNameAlreadyExistsException(dto.name());
         }
 
         Family entity = mapper.toEntity(dto);
@@ -55,7 +54,7 @@ public class FamilyService {
                 () -> repository.saveAndFlush(entity),
                 dto,
                 conflictResolvers,
-                new ConflictException("Family conflicts with an existing record"));
+                new FamilyConflictException());
 
         log.info("Created Family: id={}, church={}", saved.getId(), churchId);
 

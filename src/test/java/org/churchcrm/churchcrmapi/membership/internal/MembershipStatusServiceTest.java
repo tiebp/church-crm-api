@@ -4,6 +4,12 @@ import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.*;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusCodeAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusDefaultAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.resolvers.MembershipStatusCodeConflictResolver;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.resolvers.MembershipStatusDefaultConflictResolver;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -127,7 +133,7 @@ class MembershipStatusServiceTest {
         when(repository.existsByChurchIdAndCodeIgnoreCase(churchId, "member")).thenReturn(true);
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(MembershipStatusCodeAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("code");
 
@@ -141,7 +147,7 @@ class MembershipStatusServiceTest {
         when(repository.existsByChurchIdAndIsDefaultTrue(churchId)).thenReturn(true);
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(MembershipStatusDefaultAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("isDefault");
 
@@ -156,7 +162,7 @@ class MembershipStatusServiceTest {
                 .thenThrow(constraintViolation(MembershipStatusCodeConflictResolver.UNIQUE_CODE_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(MembershipStatusCodeAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("code");
     }
@@ -169,7 +175,7 @@ class MembershipStatusServiceTest {
                 .thenThrow(constraintViolation(MembershipStatusDefaultConflictResolver.ONE_DEFAULT_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(MembershipStatusDefaultAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("isDefault");
     }
@@ -182,7 +188,7 @@ class MembershipStatusServiceTest {
                 .thenThrow(constraintViolation("idx_other"));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(MembershipStatusConflictException.class)
                 .hasMessage("Membership status conflicts with an existing record")
                 .satisfies(ex -> {
                     ConflictException conflict = (ConflictException) ex;

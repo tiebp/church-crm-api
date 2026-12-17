@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.membership.internal.people;
+package org.churchcrm.churchcrmapi.membership.internal.people.validators;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;

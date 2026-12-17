@@ -2,6 +2,7 @@ package org.churchcrm.churchcrmapi.membership.internal.families;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;

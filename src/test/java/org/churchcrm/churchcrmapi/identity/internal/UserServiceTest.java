@@ -1,9 +1,10 @@
 package org.churchcrm.churchcrmapi.identity.internal;
 
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 import org.churchcrm.churchcrmapi.identity.CreateUserDto;
 import org.churchcrm.churchcrmapi.identity.UserDto;
+import org.churchcrm.churchcrmapi.identity.internal.errors.EmailAlreadyExistsException;
+import org.churchcrm.churchcrmapi.identity.internal.errors.UserNotFoundException;
+import org.churchcrm.churchcrmapi.identity.internal.errors.UsernameAlreadyExistsException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -15,7 +16,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -43,8 +43,8 @@ class UserServiceTest {
             .thenReturn(true);
 
         // When & Then
-        ConflictException exception = assertThrows(
-            ConflictException.class,
+        UsernameAlreadyExistsException exception = assertThrows(
+            UsernameAlreadyExistsException.class,
             () -> userService.createUser(dto, organizationId, false)
         );
         
@@ -65,8 +65,8 @@ class UserServiceTest {
             .thenReturn(true);
 
         // When & Then
-        ConflictException exception = assertThrows(
-            ConflictException.class,
+        EmailAlreadyExistsException exception = assertThrows(
+            EmailAlreadyExistsException.class,
             () -> userService.createUser(dto, organizationId, false)
         );
         
@@ -113,8 +113,8 @@ class UserServiceTest {
         when(repository.findById(userId)).thenReturn(Optional.empty());
 
         // When & Then
-        NotFoundException exception = assertThrows(
-            NotFoundException.class,
+        UserNotFoundException exception = assertThrows(
+            UserNotFoundException.class,
             () -> userService.getById(userId, organizationId)
         );
         
@@ -135,8 +135,8 @@ class UserServiceTest {
         when(repository.findById(userId)).thenReturn(Optional.of(user));
 
         // When & Then
-        NotFoundException exception = assertThrows(
-            NotFoundException.class,
+        UserNotFoundException exception = assertThrows(
+            UserNotFoundException.class,
             () -> userService.getById(userId, organizationId)
         );
         

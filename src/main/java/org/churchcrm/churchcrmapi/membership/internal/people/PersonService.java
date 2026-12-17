@@ -7,8 +7,11 @@ import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
 import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
 import org.churchcrm.churchcrmapi.membership.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
-import org.churchcrm.churchcrmapi.membership.internal.families.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
+import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.people.validators.SocialNetworkValidator;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Service for Person operations.
@@ -48,10 +52,7 @@ public class PersonService {
     @Transactional
     public PersonDto create(PostPersonDto dto, UUID churchId) {
         if (dto.familyId() == null) {
-            throw new ValidationException(
-                    "Invalid family",
-                    "familyId",
-                    "Family id is required");
+            throw new MissingFamilyIdException();
         }
 
         statusSeeder.seed(churchId);
@@ -62,10 +63,7 @@ public class PersonService {
         String statusCode = dto.membershipInfo() == null ? null : dto.membershipInfo().statusCode();
         MembershipStatus status = membershipStatusRepository
                 .findByChurchIdAndCodeAndActiveTrue(churchId, statusCode)
-                .orElseThrow(() -> new ValidationException(
-                        "Invalid membership status",
-                        "membershipInfo.statusCode",
-                        "Membership status is not configured or is inactive for this church"));
+                .orElseThrow(InvalidMembershipStatusException::new);
 
         validateBusinessRules(dto);
 
@@ -112,20 +110,14 @@ public class PersonService {
     private void validateBusinessRules(PostPersonDto dto) {
         LocalDate today = LocalDate.now();
         if (dto.dateOfBirth() != null && dto.dateOfBirth().isAfter(today)) {
-            throw new ValidationException(
-                    "Invalid date of birth",
-                    "dateOfBirth",
-                    "Date of birth cannot be in the future");
+            throw new DateOfBirthInFutureException();
         }
 
         PostPersonMembershipInfoDto membershipInfo = dto.membershipInfo();
         if (membershipInfo != null) {
-            validateNotFuture(membershipInfo.baptismDate(), "membershipInfo.baptismDate",
-                    "Baptism date cannot be in the future", today);
-            validateNotFuture(membershipInfo.membershipDate(), "membershipInfo.membershipDate",
-                    "Membership date cannot be in the future", today);
-            validateNotFuture(membershipInfo.friendDate(), "membershipInfo.friendDate",
-                    "Friend date cannot be in the future", today);
+            validateNotFuture(membershipInfo.baptismDate(), today, BaptismDateInFutureException::new);
+            validateNotFuture(membershipInfo.membershipDate(), today, MembershipDateInFutureException::new);
+            validateNotFuture(membershipInfo.friendDate(), today, FriendDateInFutureException::new);
         }
 
         PostPersonContactInfoDto contactInfo = dto.contactInfo();
@@ -138,19 +130,18 @@ public class PersonService {
                         && handle.length() <= SocialNetworkValidator.MAX_HANDLE_LENGTH;
 
                 if (!validCode || !validHandle) {
-                    throw new ValidationException(
-                            "Invalid social network",
-                            "contactInfo.socialNetwork",
-                            "Social networks must use one of facebook, x, linkedin, instagram " +
-                                    "and handles must be between 1 and 200 characters");
+                    throw new InvalidSocialNetworkException();
                 }
             });
         }
     }
 
-    private void validateNotFuture(LocalDate value, String field, String message, LocalDate today) {
+    private void validateNotFuture(
+            LocalDate value,
+            LocalDate today,
+            Supplier<ValidationException> exceptionSupplier) {
         if (value != null && value.isAfter(today)) {
-            throw new ValidationException("Invalid date", field, message);
+            throw exceptionSupplier.get();
         }
     }
 

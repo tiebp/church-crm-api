@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.membership.internal.people;
+package org.churchcrm.churchcrmapi.membership.internal.people.resolvers;
 
 /**
  * Supported person sort fields and their entity paths.

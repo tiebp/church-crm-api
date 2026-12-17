@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.membership.internal.people;
+package org.churchcrm.churchcrmapi.membership.internal.people.resolvers;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.SortResolver;
 import org.springframework.data.domain.Sort;

@@ -14,6 +14,8 @@ import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
+import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
@@ -189,7 +191,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(MissingFamilyIdException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("familyId"));
 
@@ -213,7 +215,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("unknown", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(InvalidMembershipStatusException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.statusCode"));
 
@@ -237,7 +239,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(InvalidMembershipStatusException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.statusCode"));
 
@@ -259,7 +261,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(DateOfBirthInFutureException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("dateOfBirth"));
 
@@ -282,9 +284,55 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", future, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(BaptismDateInFutureException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.baptismDate"));
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createRejectsFutureMembershipDateAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        arrangeSuccessfulLookups(churchId, familyId);
+        LocalDate future = LocalDate.now().plusDays(1);
+
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
+                null,
+                null,
+                new PostPersonMembershipInfoDto("member", null, future, null));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(MembershipDateInFutureException.class)
+                .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
+                        .containsKey("membershipInfo.membershipDate"));
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createRejectsFutureFriendDateAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        arrangeSuccessfulLookups(churchId, familyId);
+        LocalDate future = LocalDate.now().plusDays(1);
+
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
+                null,
+                null,
+                new PostPersonMembershipInfoDto("member", null, null, future));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(FriendDateInFutureException.class)
+                .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
+                        .containsKey("membershipInfo.friendDate"));
 
         verify(repository, never()).saveAndFlush(any());
     }
@@ -304,7 +352,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(InvalidSocialNetworkException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 
@@ -326,7 +374,7 @@ class PersonServiceTest {
                 new PostPersonMembershipInfoDto("member", null, null, null));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOf(InvalidSocialNetworkException.class)
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 

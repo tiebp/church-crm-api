@@ -1,8 +1,8 @@
-package org.churchcrm.churchcrmapi.membership.internal.families;
+package org.churchcrm.churchcrmapi.membership.internal.families.resolvers;
 
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConstraintViolationResolver;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
 
@@ -22,10 +22,7 @@ public class FamilyNameConflictResolver implements ConstraintViolationResolver<P
         String message = ex.getMostSpecificCause().getMessage();
 
         if (message != null && message.contains(UNIQUE_NAME_INDEX)) {
-            return Optional.of(new ConflictException(
-                    "Family with this name already exists in this church",
-                    "name",
-                    dto.name()));
+            return Optional.of(new FamilyNameAlreadyExistsException(dto.name()));
         }
 
         return Optional.empty();

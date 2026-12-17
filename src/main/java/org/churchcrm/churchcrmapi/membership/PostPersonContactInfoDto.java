@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.Size;
 import org.churchcrm.churchcrmapi.crosscutting.utils.StringUtils;
-import org.churchcrm.churchcrmapi.membership.internal.people.ValidSocialNetwork;
+import org.churchcrm.churchcrmapi.membership.internal.people.validators.ValidSocialNetwork;
 
 import java.util.LinkedHashMap;
 import java.util.Map;

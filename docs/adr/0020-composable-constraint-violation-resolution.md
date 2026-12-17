@@ -80,22 +80,25 @@ resolvers instead of service-local SQL message parsing.
   during this save call instead of at transaction commit.
 - Keep service pre-checks before saving for early, friendly conflicts. The
   resolver helper handles races and any other flush-time violations.
-- Pass a service-specific `RuntimeException` fallback at the call site (for
-  example `new ConflictException("Family conflicts with an existing record")`)
-  rather than a message string. Do not introduce an abstract base service or
-  template-method save wrapper; composition and static helpers are sufficient.
+- Pass a service-specific typed `RuntimeException` fallback at the call site
+  (for example `new FamilyConflictException()`, ADR-0021) rather than a message
+  string. Do not introduce an abstract base service or template-method save
+  wrapper; composition and static helpers are sufficient.
 
 ### Current mappings
 
 - `FamilyNameConflictResolver` maps
-  `idx_families_unique_name_per_church` to a `ConflictException` with conflict
-  type `name` and value `dto.name()`.
+  `idx_families_unique_name_per_church` to a typed
+  `FamilyNameAlreadyExistsException` (a `ConflictException` subclass) with
+  conflict type `name` and value `dto.name()`.
 - `MembershipStatusCodeConflictResolver` maps
-  `idx_membership_statuses_unique_code_per_church` to a `ConflictException`
-  with conflict type `code` and value `dto.code()`.
+  `idx_membership_statuses_unique_code_per_church` to a typed
+  `MembershipStatusCodeAlreadyExistsException` (a `ConflictException`
+  subclass) with conflict type `code` and value `dto.code()`.
 - `MembershipStatusDefaultConflictResolver` maps
-  `idx_membership_statuses_one_default_per_church` to a `ConflictException`
-  with conflict type `isDefault` and value `true`.
+  `idx_membership_statuses_one_default_per_church` to a typed
+  `MembershipStatusDefaultAlreadyExistsException` (a `ConflictException`
+  subclass) with conflict type `isDefault` and value `true`.
 - `FamilyService` and `MembershipStatusService` use the helper as reference
   integrations.
 

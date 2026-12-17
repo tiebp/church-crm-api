@@ -54,6 +54,7 @@ template:
 | [0018](0018-separate-write-and-read-dtos.md) | Separate write and read DTOs | Accepted | API |
 | [0019](0019-paged-search-filtering-and-sorting.md) | Paged search, filtering, and sorting | Accepted | API |
 | [0020](0020-composable-constraint-violation-resolution.md) | Resolve database constraint violations through typed resolvers | Accepted | Persistence |
+| [0021](0021-typed-domain-exceptions.md) | Use typed domain exceptions for service-layer errors | Accepted | API |
 
 ## How to add a decision
 

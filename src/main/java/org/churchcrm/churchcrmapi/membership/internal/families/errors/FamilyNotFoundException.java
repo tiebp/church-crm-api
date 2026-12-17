@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.membership.internal.families;
+package org.churchcrm.churchcrmapi.membership.internal.families.errors;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 

@@ -1,6 +1,6 @@
 ---
 name: church-crm-backend
-description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, database constraint conflict mapping, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
+description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, typed domain exceptions, database constraint conflict mapping, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
 ---
 
 # Church CRM API backend conventions
@@ -66,6 +66,42 @@ Use the membership search implementation as the reference:
   or PII fields such as rosters, contact data, social networks, and audit
   fields. Map only the page content; use `PageResponse.of(list, page)` or
   `PageResponse.from(page)`.
+
+## Typed domain exceptions (ADR-0021)
+
+Represent each distinct service-layer domain error with a top-level exception
+class in the owning module's internal capability package:
+
+- **Extend the right base:** use `ValidationException` (400),
+  `ConflictException` (409), or `NotFoundException` (404) from
+  `crosscutting.web`; use `RuntimeException` directly only for internal
+  failures that should remain generic 500 responses (for example
+  `KeycloakUserCreationException` in `identity.internal`). Do not add an
+  intermediate abstract domain-exception layer.
+- **Encapsulate fixed contract details:** constructors own the fixed
+  message/field/conflict-type/conflict-value strings; pass dynamic values as
+  constructor arguments (`new FamilyNameAlreadyExistsException(dto.name())`,
+  `new UserNotFoundException(id)`). No setters or caller-supplied message
+  strings.
+- **Throw typed classes from services/resolvers:** do not construct raw
+  `ValidationException`, `ConflictException`, or `NotFoundException` with
+  inline strings in services, constraint resolvers, or `ConflictSafeSave`
+  fallbacks. Reuse the same typed exception between pre-checks and resolvers
+  (for example `FamilyNameAlreadyExistsException`).
+- **Keep the handler unchanged:** `GlobalExceptionHandler` maps subclasses via
+  their base type (ADR-0013). Preserve existing messages, field keys, conflict
+  metadata, and status codes unless a separate API change is intended.
+- **Tests:** assert the specific exception subtype plus metadata; keep
+  integration tests checking HTTP status and ProblemDetail shape. Reference
+  implementations: `PersonService`/`PersonServiceTest`, `FamilyService`/
+  `FamilyNameConflictResolver`, `MembershipStatusService`,
+  `IUserService`/`UserServiceTest`.
+- **Internal placement:** typed exceptions live in the owning
+  `{module}.internal` package as implementation types; promote to public module
+  API only if another module needs them.
+- **Remaining cross-cutting debt:** `OrganizationIdArgumentResolver` still
+  throws raw `UnauthorizedException` strings for JWT claim errors; type those
+  separately if error-specific auth handling is needed.
 
 ## Database constraint conflicts (ADR-0020)
 
@@ -145,6 +181,9 @@ follow the composable resolver pattern instead of parsing SQL in services:
 - [ ] Database constraint violations mapped via typed
       `ConstraintViolationResolver` + `ConflictSafeSave` instead of
       service-local SQL parsing (ADR-0020).
+- [ ] Service/resolver domain errors use typed exception subclasses with
+      encapsulated messages and metadata; no raw base exception constructors
+      with inline strings (ADR-0021).
 - [ ] Controller methods return `ResponseEntity<T>`; `@OrganizationId` is
       `UUID` (ADR-0014).
 - [ ] Tests cover happy path, validation errors, cross-tenant isolation

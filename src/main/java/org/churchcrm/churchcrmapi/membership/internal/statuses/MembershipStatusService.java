@@ -2,11 +2,14 @@ package org.churchcrm.churchcrmapi.membership.internal.statuses;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictSafeSave;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConstraintViolationResolver;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusCodeAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusDefaultAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.errors.MembershipStatusNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,20 +58,12 @@ public class MembershipStatusService {
     @Transactional
     public MembershipStatusDto create(CreateMembershipStatusDto dto, UUID churchId) {
         if (repository.existsByChurchIdAndCodeIgnoreCase(churchId, dto.code())) {
-            throw new ConflictException(
-                    "Membership status with this code already exists in this church",
-                    "code",
-                    dto.code()
-            );
+            throw new MembershipStatusCodeAlreadyExistsException(dto.code());
         }
 
         boolean isDefault = Boolean.TRUE.equals(dto.isDefault());
         if (isDefault && repository.existsByChurchIdAndIsDefaultTrue(churchId)) {
-            throw new ConflictException(
-                    "A default membership status already exists in this church",
-                    "isDefault",
-                    true
-            );
+            throw new MembershipStatusDefaultAlreadyExistsException();
         }
 
         MembershipStatus entity = mapper.toEntity(dto);
@@ -81,7 +76,7 @@ public class MembershipStatusService {
                 () -> repository.saveAndFlush(entity),
                 dto,
                 conflictResolvers,
-                new ConflictException("Membership status conflicts with an existing record"));
+                new MembershipStatusConflictException());
 
         log.info("Created MembershipStatus: id={}, code={}, church={}", saved.getId(), saved.getCode(), churchId);
 

@@ -5,6 +5,11 @@ import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.membership.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.*;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyNameConflictResolver;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -106,7 +111,7 @@ class FamilyServiceTest {
         when(repository.existsByChurchIdAndNameIgnoreCase(churchId, "Doe")).thenReturn(true);
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(FamilyNameAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("name");
 
@@ -121,7 +126,7 @@ class FamilyServiceTest {
                 .thenThrow(constraintViolation(FamilyNameConflictResolver.UNIQUE_NAME_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(FamilyNameAlreadyExistsException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("name");
     }
@@ -134,7 +139,7 @@ class FamilyServiceTest {
                 .thenThrow(constraintViolation("idx_other"));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
-                .isInstanceOf(ConflictException.class)
+                .isInstanceOf(FamilyConflictException.class)
                 .hasMessage("Family conflicts with an existing record")
                 .satisfies(ex -> {
                     ConflictException conflict = (ConflictException) ex;

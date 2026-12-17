@@ -4,7 +4,7 @@
 **Purpose**: This file helps AI agents generate code that follows the Church CRM architectural patterns and rules.
 
 **Last Updated**: 2026-12-17  
-**Version**: 1.2
+**Version**: 1.3
 
 ---
 
@@ -79,6 +79,9 @@ Before generating any code, verify:
       record, `SortResolver` whitelist, default `audit.updatedAt,asc`)
 - [ ] Database constraint violations mapped via typed
       `ConstraintViolationResolver` + `ConflictSafeSave` (ADR-0020)
+- [ ] Service-layer errors use typed exception subclasses with encapsulated
+      messages/metadata; no raw base exception constructors with inline
+      strings (ADR-0021)
 - [ ] Exceptions extend base exception types
 - [ ] MapStruct mapper for entity ↔ DTO conversion
 - [ ] OpenAPI annotations on endpoints
@@ -330,8 +333,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.{module}.{Entity}Dto;
 import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -356,11 +357,11 @@ public class {Entity}Service {
      */
     public {Entity}Dto getById(UUID id, UUID organizationId) {
         {Entity} entity = repository.findById(id)
-            .orElseThrow(() -> new NotFoundException("{Entity}", id));
+            .orElseThrow(() -> new {Entity}NotFoundException(id));
         
         // Security: verify organization match
         if (!entity.getOrganizationId().equals(organizationId)) {
-            throw new NotFoundException("{Entity}", id);  // 404, not 403
+            throw new {Entity}NotFoundException(id);  // 404, not 403
         }
         
         return mapper.toDto(entity);
@@ -373,11 +374,7 @@ public class {Entity}Service {
     public {Entity}Dto create(Post{Entity}Dto dto, UUID organizationId) {
         // Validation - check uniqueness constraints
         if (repository.existsByName(dto.name())) {
-            throw new ConflictException(
-                "Entity with this name already exists",
-                "name",
-                dto.name()
-            );
+            throw new {Entity}NameAlreadyExistsException(dto.name());
         }
 
         // Create entity
@@ -397,11 +394,11 @@ public class {Entity}Service {
     @Transactional
     public void delete(UUID id, UUID organizationId) {
         {Entity} entity = repository.findById(id)
-            .orElseThrow(() -> new NotFoundException("{Entity}", id));
+            .orElseThrow(() -> new {Entity}NotFoundException(id));
         
         // Security check
         if (!entity.getOrganizationId().equals(organizationId)) {
-            throw new NotFoundException("{Entity}", id);
+            throw new {Entity}NotFoundException(id);
         }
         
         repository.delete(entity);
@@ -417,11 +414,14 @@ public class {Entity}Service {
 - ✅ `@Transactional(readOnly = true)` by default
 - ✅ `@Transactional` on write methods
 - ✅ Always check `organizationId` for security
-- ✅ Throw `NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
+- ✅ Throw `{Entity}NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
+- ✅ Use typed exception classes in the owning internal package for all domain
+  errors; do not throw base exceptions with inline strings (ADR-0021)
 - ✅ Check uniqueness constraints before saving (hostname, name, etc.)
 - ✅ Save with `ConflictSafeSave.saveAndFlush(...)` and typed
   `ConstraintViolationResolver<WriteDto>` components for flush-time constraint
-  conflicts; never parse SQL messages in services (ADR-0020)
+  conflicts; use a typed fallback exception and never parse SQL messages in
+  services (ADR-0020)
 - ✅ Log important operations
 - ✅ Package: `{module}.internal`
 
@@ -662,7 +662,9 @@ public ResponseEntity<PageResponse<{Entity}SummaryDto>> search(
 ### Template 7: Creating an Exception
 
 ```java
-package org.churchcrm.churchcrmapi.crosscutting.web;
+package org.churchcrm.churchcrmapi.{module}.internal;
+
+import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 
 import java.util.UUID;
 
@@ -675,10 +677,6 @@ public class {Entity}NotFoundException extends NotFoundException {
     public {Entity}NotFoundException(UUID id) {
         super("{Entity}", id);
     }
-    
-    public {Entity}NotFoundException(String message) {
-        super(message);
-    }
 }
 ```
 
@@ -690,8 +688,13 @@ public class {Entity}NotFoundException extends NotFoundException {
 - `UnauthorizedException` → 401 Unauthorized
 
 **Key Rules**:
-- ✅ Extend appropriate base exception
-- ✅ Package: `org.churchcrm.churchcrmapi.crosscutting.web`
+- ✅ Extend appropriate base exception directly
+- ✅ Encapsulate fixed message/field/conflict metadata in constructors; pass
+  dynamic values as constructor arguments (ADR-0021)
+- ✅ Throw typed exception classes from services/resolvers/fallbacks, not raw
+  base exceptions with inline strings (ADR-0021)
+- ✅ Package: owner's `{module}.internal` capability package (implementation type;
+  do not expose as module public API unless cross-module use requires it)
 - ✅ GlobalExceptionHandler automatically handles all base types
 
 ---
@@ -767,11 +770,11 @@ class SomeOtherService {
 ```java
 public {Entity}Dto getById(UUID id, UUID organizationId) {
     {Entity} entity = repository.findById(id)
-        .orElseThrow(() -> new NotFoundException("{Entity}", id));
+        .orElseThrow(() -> new {Entity}NotFoundException(id));
     
     // ⚠️ SECURITY CHECK - REQUIRED
     if (!entity.getOrganizationId().equals(organizationId)) {
-        throw new NotFoundException("{Entity}", id);  // 404, not 403!
+        throw new {Entity}NotFoundException(id);  // 404, not 403!
     }
     
     return mapper.toDto(entity);
@@ -784,7 +787,7 @@ public {Entity}Dto getById(UUID id, UUID organizationId) {
 
 ```java
 // ✅ CORRECT - Hides existence
-throw new NotFoundException("{Entity}", id);  // 404
+throw new {Entity}NotFoundException(id);  // 404
 
 // ❌ WRONG - Reveals existence
 throw new ForbiddenException("Access denied");  // 403
@@ -845,6 +848,7 @@ whole subtree. Java visibility inside `.internal` is not the module boundary
 - Controllers
 - Mappers
 - Sort resolvers and specifications
+- Typed domain exceptions (unless promoted to public API for cross-module use)
 
 ---
 
@@ -1009,16 +1013,16 @@ class Product {
 public Dto get(UUID id, UUID organizationId) {
     return repository.findById(id)
         .map(mapper::toDto)
-        .orElseThrow(() -> new NotFoundException("Entity", id));
+        .orElseThrow(() -> new EntityNotFoundException(id));
 }
 
 // CORRECT - Check ownership
 public Dto get(UUID id, UUID organizationId) {
     Entity entity = repository.findById(id)
-        .orElseThrow(() -> new NotFoundException("Entity", id));
+        .orElseThrow(() -> new EntityNotFoundException(id));
     
     if (!entity.getOrganizationId().equals(organizationId)) {
-        throw new NotFoundException("Entity", id);  // 404!
+        throw new EntityNotFoundException(id);  // 404!
     }
     
     return mapper.toDto(entity);
@@ -1034,7 +1038,7 @@ if (!entity.getOrganizationId().equals(organizationId)) {
 
 // CORRECT - Security through obscurity
 if (!entity.getOrganizationId().equals(organizationId)) {
-    throw new NotFoundException("Entity", id);  // 404 hides existence
+    throw new EntityNotFoundException(id);  // 404 hides existence
 }
 ```
 
@@ -1056,10 +1060,11 @@ return PageResponse.from(page.map(mapper::toSummary));
 
 ## 📚 Additional Resources
 
-- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0020)
+- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0021)
 - **[.agents/skills/church-crm-backend/SKILL.md](.agents/skills/church-crm-backend/SKILL.md)** — Project-specific backend conventions and overrides for pinned upstream skills
 - **[docs/adr/0019-paged-search-filtering-and-sorting.md](docs/adr/0019-paged-search-filtering-and-sorting.md)** — Paged search, filtering, and sorting contract
 - **[docs/adr/0020-composable-constraint-violation-resolution.md](docs/adr/0020-composable-constraint-violation-resolution.md)** — Database constraint conflict resolution through typed resolvers
+- **[docs/adr/0021-typed-domain-exceptions.md](docs/adr/0021-typed-domain-exceptions.md)** — Typed domain exceptions for service-layer errors
 - **[openspec/config.yaml](openspec/config.yaml)** — OpenSpec project context and artifact rules
 
 ---
@@ -1074,8 +1079,9 @@ When implementing business rules that must be enforced at the database level:
 - **Check constraints**: For complex business rules that can be expressed in SQL
 - **Conflict mapping**: Map flush-time `DataIntegrityViolationException` through
   typed `ConstraintViolationResolver<WriteDto>` components and
-  `ConflictSafeSave.saveAndFlush(...)` with a service-specific
-  `RuntimeException` fallback; keep friendly pre-checks before saving (ADR-0020)
+  `ConflictSafeSave.saveAndFlush(...)` with a service-specific typed
+  `RuntimeException` fallback; keep friendly pre-checks before saving (ADRs
+  0020-0021)
 
 Example partial unique index for one main congregation per church:
 ```sql
