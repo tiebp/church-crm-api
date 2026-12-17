@@ -1,6 +1,6 @@
 ---
 name: church-crm-backend
-description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
+description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, database constraint conflict mapping, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
 ---
 
 # Church CRM API backend conventions
@@ -67,6 +67,45 @@ Use the membership search implementation as the reference:
   fields. Map only the page content; use `PageResponse.of(list, page)` or
   `PageResponse.from(page)`.
 
+## Database constraint conflicts (ADR-0020)
+
+When a write can violate a Flyway-defined unique or partial-unique constraint,
+follow the composable resolver pattern instead of parsing SQL in services:
+
+- **Pre-checks stay in the service:** keep friendly existence/default checks
+  before saving; they are advisory because concurrent requests can race.
+- **Save through the helper:** inject
+  `List<ConstraintViolationResolver<WriteDto>>` via constructor injection and
+  call
+  `ConflictSafeSave.saveAndFlush(() -> repository.saveAndFlush(entity), dto, conflictResolvers, fallback)`.
+  `saveAndFlush` makes constraint failures surface during the mapped call.
+  Do not catch `DataIntegrityViolationException` or inspect SQL messages in
+  services, and do not add an abstract base service/template-method wrapper.
+- **One resolver per constraint:** add an `@Component` in the owning module's
+  internal capability package implementing
+  `ConstraintViolationResolver<WriteDto>` from `crosscutting.web`. The
+  resolver owns its index-name constant, checks
+  `ex.getMostSpecificCause().getMessage()`, and returns
+  `Optional.of(baseApiException)` for its constraint or `Optional.empty()`
+  otherwise. It must not query repositories or perform pre-checks.
+- **Contract:** return `Optional<RuntimeException>` (all project base
+  exceptions are runtime; checked root exceptions are out of scope). Multiple
+  resolvers may target one WriteDto. First match wins, so keep matching
+  predicates disjoint or order overlapping resolvers explicitly.
+- **Fallback:** pass a service-specific `RuntimeException` instance (usually
+  `ConflictException`) as the fallback, not a message string. The fallback
+  carries no original `DataIntegrityViolationException` cause; add the cause
+  in a resolver if diagnostics need it.
+- **Reference implementations:** `FamilyService` +
+  `FamilyNameConflictResolver`, and `MembershipStatusService` +
+  `MembershipStatusCodeConflictResolver` /
+  `MembershipStatusDefaultConflictResolver`.
+- **Tests:** cover resolver match/no-match, resolver-chain first-match and
+  empty results, helper success/resolved/fallback paths, and service resolved
+  and generic-fallback conflicts (see `ConflictSafeSaveTest`,
+  `ConstraintViolationExceptionResolverTest`, `FamilyServiceTest`,
+  `MembershipStatusServiceTest`).
+
 ## Overrides for pinned generic skills
 
 - **`java-springboot/references/data.md`:** do not follow "always sort on a
@@ -103,6 +142,9 @@ Use the membership search implementation as the reference:
 - [ ] ADR updated if a new cross-cutting pattern was introduced or changed.
 - [ ] `Post*` write DTOs and read models stay separate (ADR-0018).
 - [ ] OpenAPI annotations updated for new/changed endpoints (ADR-0015).
+- [ ] Database constraint violations mapped via typed
+      `ConstraintViolationResolver` + `ConflictSafeSave` instead of
+      service-local SQL parsing (ADR-0020).
 - [ ] Controller methods return `ResponseEntity<T>`; `@OrganizationId` is
       `UUID` (ADR-0014).
 - [ ] Tests cover happy path, validation errors, cross-tenant isolation

@@ -3,8 +3,8 @@
 
 **Purpose**: This file helps AI agents generate code that follows the Church CRM architectural patterns and rules.
 
-**Last Updated**: 2026-12-15  
-**Version**: 1.1
+**Last Updated**: 2026-12-17  
+**Version**: 1.2
 
 ---
 
@@ -77,6 +77,8 @@ Before generating any code, verify:
       are query-shaped (ADR-0018)
 - [ ] Paged search/list endpoints follow ADR-0019 (`PageResponse`, filter
       record, `SortResolver` whitelist, default `audit.updatedAt,asc`)
+- [ ] Database constraint violations mapped via typed
+      `ConstraintViolationResolver` + `ConflictSafeSave` (ADR-0020)
 - [ ] Exceptions extend base exception types
 - [ ] MapStruct mapper for entity ↔ DTO conversion
 - [ ] OpenAPI annotations on endpoints
@@ -417,6 +419,9 @@ public class {Entity}Service {
 - ✅ Always check `organizationId` for security
 - ✅ Throw `NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
 - ✅ Check uniqueness constraints before saving (hostname, name, etc.)
+- ✅ Save with `ConflictSafeSave.saveAndFlush(...)` and typed
+  `ConstraintViolationResolver<WriteDto>` components for flush-time constraint
+  conflicts; never parse SQL messages in services (ADR-0020)
 - ✅ Log important operations
 - ✅ Package: `{module}.internal`
 
@@ -1051,9 +1056,10 @@ return PageResponse.from(page.map(mapper::toSummary));
 
 ## 📚 Additional Resources
 
-- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0019)
+- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0020)
 - **[.agents/skills/church-crm-backend/SKILL.md](.agents/skills/church-crm-backend/SKILL.md)** — Project-specific backend conventions and overrides for pinned upstream skills
 - **[docs/adr/0019-paged-search-filtering-and-sorting.md](docs/adr/0019-paged-search-filtering-and-sorting.md)** — Paged search, filtering, and sorting contract
+- **[docs/adr/0020-composable-constraint-violation-resolution.md](docs/adr/0020-composable-constraint-violation-resolution.md)** — Database constraint conflict resolution through typed resolvers
 - **[openspec/config.yaml](openspec/config.yaml)** — OpenSpec project context and artifact rules
 
 ---
@@ -1066,6 +1072,10 @@ When implementing business rules that must be enforced at the database level:
 - **Partial indexes**: Use WHERE clauses for conditional uniqueness (e.g., one main congregation per church)
 - **Foreign keys**: Always include CASCADE DELETE for proper relationship management
 - **Check constraints**: For complex business rules that can be expressed in SQL
+- **Conflict mapping**: Map flush-time `DataIntegrityViolationException` through
+  typed `ConstraintViolationResolver<WriteDto>` components and
+  `ConflictSafeSave.saveAndFlush(...)` with a service-specific
+  `RuntimeException` fallback; keep friendly pre-checks before saving (ADR-0020)
 
 Example partial unique index for one main congregation per church:
 ```sql

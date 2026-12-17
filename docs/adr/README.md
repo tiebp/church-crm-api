@@ -53,6 +53,7 @@ template:
 | [0017](0017-build-and-delivery.md) | Deliver with Maven, Docker, GitHub Actions, and Terraform | Accepted | Delivery |
 | [0018](0018-separate-write-and-read-dtos.md) | Separate write and read DTOs | Accepted | API |
 | [0019](0019-paged-search-filtering-and-sorting.md) | Paged search, filtering, and sorting | Accepted | API |
+| [0020](0020-composable-constraint-violation-resolution.md) | Resolve database constraint violations through typed resolvers | Accepted | Persistence |
 
 ## How to add a decision
 
