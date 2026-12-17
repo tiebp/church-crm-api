@@ -4,9 +4,9 @@ import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.*;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -33,8 +33,17 @@ class MembershipStatusServiceTest {
     @Spy
     private MembershipStatusMapper mapper = new MembershipStatusMapperImpl();
 
-    @InjectMocks
     private MembershipStatusService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new MembershipStatusService(
+                repository,
+                mapper,
+                List.of(
+                        new MembershipStatusCodeConflictResolver(),
+                        new MembershipStatusDefaultConflictResolver()));
+    }
 
     @Test
     void listReturnsStatusesOrderedAndIncludesInactive() {
@@ -144,7 +153,7 @@ class MembershipStatusServiceTest {
         UUID churchId = UUID.randomUUID();
         var dto = new CreateMembershipStatusDto("member", "Member", null, 0, false);
         when(repository.saveAndFlush(any(MembershipStatus.class)))
-                .thenThrow(constraintViolation(MembershipStatusService.UNIQUE_CODE_INDEX));
+                .thenThrow(constraintViolation(MembershipStatusCodeConflictResolver.UNIQUE_CODE_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ConflictException.class)
@@ -157,12 +166,29 @@ class MembershipStatusServiceTest {
         UUID churchId = UUID.randomUUID();
         var dto = new CreateMembershipStatusDto("guest", "Guest", null, 30, true);
         when(repository.saveAndFlush(any(MembershipStatus.class)))
-                .thenThrow(constraintViolation(MembershipStatusService.ONE_DEFAULT_INDEX));
+                .thenThrow(constraintViolation(MembershipStatusDefaultConflictResolver.ONE_DEFAULT_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ConflictException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("isDefault");
+    }
+
+    @Test
+    void createMapsUnknownConstraintRaceToGenericConflict() {
+        UUID churchId = UUID.randomUUID();
+        var dto = new CreateMembershipStatusDto("member", "Member", null, 0, false);
+        when(repository.saveAndFlush(any(MembershipStatus.class)))
+                .thenThrow(constraintViolation("idx_other"));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Membership status conflicts with an existing record")
+                .satisfies(ex -> {
+                    ConflictException conflict = (ConflictException) ex;
+                    assertThat(conflict.getConflictType()).isNull();
+                    assertThat(conflict.getConflictValue()).isNull();
+                });
     }
 
     private DataIntegrityViolationException constraintViolation(String indexName) {

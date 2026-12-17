@@ -3,9 +3,10 @@ package org.churchcrm.churchcrmapi.membership.internal.statuses;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
+import org.churchcrm.churchcrmapi.crosscutting.web.ConflictSafeSave;
+import org.churchcrm.churchcrmapi.crosscutting.web.ConstraintViolationResolver;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,11 +23,9 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class MembershipStatusService {
 
-    public static final String UNIQUE_CODE_INDEX = "idx_membership_statuses_unique_code_per_church";
-    public static final String ONE_DEFAULT_INDEX = "idx_membership_statuses_one_default_per_church";
-
     private final MembershipStatusRepository repository;
     private final MembershipStatusMapper mapper;
+    private final List<ConstraintViolationResolver<CreateMembershipStatusDto>> conflictResolvers;
 
     /**
      * Lists all statuses for a church, including inactive ones, ordered by sortOrder.
@@ -78,36 +77,14 @@ public class MembershipStatusService {
         entity.setIsDefault(isDefault);
         entity.setActive(true);
 
-        try {
-            entity = repository.saveAndFlush(entity);
-        } catch (DataIntegrityViolationException ex) {
-            throw mapConstraintViolation(ex, dto);
-        }
+        MembershipStatus saved = ConflictSafeSave.saveAndFlush(
+                () -> repository.saveAndFlush(entity),
+                dto,
+                conflictResolvers,
+                new ConflictException("Membership status conflicts with an existing record"));
 
-        log.info("Created MembershipStatus: id={}, code={}, church={}", entity.getId(), entity.getCode(), churchId);
+        log.info("Created MembershipStatus: id={}, code={}, church={}", saved.getId(), saved.getCode(), churchId);
 
-        return mapper.toDto(entity);
-    }
-
-    private ConflictException mapConstraintViolation(DataIntegrityViolationException ex, CreateMembershipStatusDto dto) {
-        String message = ex.getMostSpecificCause().getMessage();
-
-        if (message != null && message.contains(ONE_DEFAULT_INDEX)) {
-            return new ConflictException(
-                    "A default membership status already exists in this church",
-                    "isDefault",
-                    true
-            );
-        }
-
-        if (message != null && message.contains(UNIQUE_CODE_INDEX)) {
-            return new ConflictException(
-                    "Membership status with this code already exists in this church",
-                    "code",
-                    dto.code()
-            );
-        }
-
-        return new ConflictException("Membership status conflicts with an existing record", ex);
+        return mapper.toDto(saved);
     }
 }

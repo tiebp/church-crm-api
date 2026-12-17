@@ -7,11 +7,11 @@ import org.churchcrm.churchcrmapi.membership.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -55,8 +55,16 @@ class FamilyServiceTest {
     @Spy
     private FamilySortResolver familySortResolver = new FamilySortResolver();
 
-    @InjectMocks
     private FamilyService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new FamilyService(
+                repository,
+                mapper,
+                familySortResolver,
+                List.of(new FamilyNameConflictResolver()));
+    }
 
     @Test
     void createScopesFamilyToChurchAndReturnsCreatedDto() {
@@ -110,12 +118,29 @@ class FamilyServiceTest {
         UUID churchId = UUID.randomUUID();
         var dto = new PostFamilyDto("Doe", null, null);
         when(repository.saveAndFlush(any(Family.class)))
-                .thenThrow(constraintViolation(FamilyService.UNIQUE_NAME_INDEX));
+                .thenThrow(constraintViolation(FamilyNameConflictResolver.UNIQUE_NAME_INDEX));
 
         assertThatThrownBy(() -> service.create(dto, churchId))
                 .isInstanceOf(ConflictException.class)
                 .extracting(ex -> ((ConflictException) ex).getConflictType())
                 .isEqualTo("name");
+    }
+
+    @Test
+    void createMapsUnknownConstraintRaceToGenericConflict() {
+        UUID churchId = UUID.randomUUID();
+        var dto = new PostFamilyDto("Doe", null, null);
+        when(repository.saveAndFlush(any(Family.class)))
+                .thenThrow(constraintViolation("idx_other"));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(ConflictException.class)
+                .hasMessage("Family conflicts with an existing record")
+                .satisfies(ex -> {
+                    ConflictException conflict = (ConflictException) ex;
+                    assertThat(conflict.getConflictType()).isNull();
+                    assertThat(conflict.getConflictValue()).isNull();
+                });
     }
 
     @Test

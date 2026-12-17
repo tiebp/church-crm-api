@@ -3,18 +3,20 @@ package org.churchcrm.churchcrmapi.membership.internal.families;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
+import org.churchcrm.churchcrmapi.crosscutting.web.ConflictSafeSave;
+import org.churchcrm.churchcrmapi.crosscutting.web.ConstraintViolationResolver;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageResponse;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.FamilySummaryDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -27,11 +29,10 @@ import java.util.UUID;
 @Transactional(readOnly = true)
 public class FamilyService {
 
-    public static final String UNIQUE_NAME_INDEX = "idx_families_unique_name_per_church";
-
     private final FamilyRepository repository;
     private final FamilyMapper mapper;
     private final FamilySortResolver familySortResolver;
+    private final List<ConstraintViolationResolver<PostFamilyDto>> conflictResolvers;
 
     /**
      * Creates a family for the caller's church.
@@ -50,15 +51,15 @@ public class FamilyService {
         Family entity = mapper.toEntity(dto);
         entity.setChurchId(churchId);
 
-        try {
-            entity = repository.saveAndFlush(entity);
-        } catch (DataIntegrityViolationException ex) {
-            throw mapConstraintViolation(ex, dto);
-        }
+        Family saved = ConflictSafeSave.saveAndFlush(
+                () -> repository.saveAndFlush(entity),
+                dto,
+                conflictResolvers,
+                new ConflictException("Family conflicts with an existing record"));
 
-        log.info("Created Family: id={}, church={}", entity.getId(), churchId);
+        log.info("Created Family: id={}, church={}", saved.getId(), churchId);
 
-        return mapper.toDto(entity);
+        return mapper.toDto(saved);
     }
 
     /**
@@ -84,19 +85,5 @@ public class FamilyService {
                 pageable);
 
         return PageResponse.from(families.map(mapper::toSummary));
-    }
-
-    private ConflictException mapConstraintViolation(DataIntegrityViolationException ex, PostFamilyDto dto) {
-        String message = ex.getMostSpecificCause().getMessage();
-
-        if (message != null && message.contains(UNIQUE_NAME_INDEX)) {
-            return new ConflictException(
-                    "Family with this name already exists in this church",
-                    "name",
-                    dto.name()
-            );
-        }
-
-        return new ConflictException("Family conflicts with an existing record", ex);
     }
 }
