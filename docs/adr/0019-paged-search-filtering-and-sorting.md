@@ -57,9 +57,11 @@ Use one shared contract and implementation pattern for paged search endpoints.
 
 ### Sort whitelist and ordering
 
-- Each searchable entity owns a `SortResolver` implementation in its internal
-  package (`FamilySortResolver`, `PersonSortResolver`). The resolver exposes a
-  map from public API sort names to entity `Sort` expressions; multiple entity
+- Each searchable entity owns a `SortResolver` implementation in its
+  capability's `.resolvers` subpackage
+  (`{module}.internal[.{capability}].resolvers`, ADR-0022;
+  `FamilySortResolver`, `PersonSortResolver`). The resolver exposes a map from
+  public API sort names to entity `Sort` expressions; multiple entity
   properties can be composed for one public name (people `name` maps to last
   name then first name).
 - Services call
@@ -181,15 +183,15 @@ Use one shared contract and implementation pattern for paged search endpoints.
 - `src/main/java/org/churchcrm/churchcrmapi/membership/PersonListItemDto.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyController.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilySortResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySpecification.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonController.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/resolvers/PersonSortResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSpecification.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonRepository.java`
 - `src/main/resources/application.yml` — `spring.data.web.pageable.*`
-- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySortResolverTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolverTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolverTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySearchControllerIntegrationTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonSearchControllerIntegrationTest.java`

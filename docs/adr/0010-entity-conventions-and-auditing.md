@@ -94,6 +94,6 @@ Adopt a uniform entity convention, enforced by ArchUnit:
   (rules 1–6)
 - `src/test/java/org/churchcrm/churchcrmapi/utils/TestAuditingConfig.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/SortDefaults.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolver.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilySortResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/resolvers/PersonSortResolver.java`
 - `docs/adr/0019-paged-search-filtering-and-sorting.md`

@@ -55,6 +55,7 @@ template:
 | [0019](0019-paged-search-filtering-and-sorting.md) | Paged search, filtering, and sorting | Accepted | API |
 | [0020](0020-composable-constraint-violation-resolution.md) | Resolve database constraint violations through typed resolvers | Accepted | Persistence |
 | [0021](0021-typed-domain-exceptions.md) | Use typed domain exceptions for service-layer errors | Accepted | API |
+| [0022](0022-organize-capability-internals-by-responsibility.md) | Organize capability internals by responsibility | Accepted | Architecture |
 
 ## How to add a decision
 

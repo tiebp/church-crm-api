@@ -98,7 +98,7 @@ CI runs the integration suite with dockerized PostgreSQL and Keycloak
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/integration/UserCreationIntegrationTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/organization/internal/integration/ChurchCreatedEventTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/integration/IdentityEventIntegrationTest.java`
-- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySortResolverTest.java`
+- `src/test/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolverTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSortResolverTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilySearchControllerIntegrationTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonSearchControllerIntegrationTest.java`

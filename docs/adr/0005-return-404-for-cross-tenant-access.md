@@ -79,7 +79,7 @@ rather than 404 or 400 (ADR-0019).
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ForbiddenException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/internal/GlobalExceptionHandler.java`
 - `src/main/java/org/churchcrm/churchcrmapi/organization/internal/IChurchService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/ChurchNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchNotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/IUserService.java`
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/UserServiceTest.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySpecification.java`

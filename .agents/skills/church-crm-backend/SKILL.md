@@ -45,10 +45,12 @@ Use the membership search implementation as the reference:
   and `@OrganizationId UUID`.
 - **OpenAPI:** annotate list endpoints with `@PaginationQueryParams` and an
   explicit `@Parameter` describing allowed `sort` values.
-- **Sort whitelist:** create an internal `*SortResolver implements SortResolver`
-  mapping public sort names to entity `Sort` expressions. Call
-  `PageableSortResolver.resolve(pageable, resolver)` at the start of the search
-  service method. Never pass free-form `Sort` to the repository.
+- **Sort whitelist:** create `*SortResolver implements SortResolver` (and any
+  related sort-field definitions) in the owning capability's `.resolvers`
+  subpackage (ADR-0022), mapping public sort names to entity `Sort`
+  expressions. Call `PageableSortResolver.resolve(pageable, resolver)` at the
+  start of the search service method. Never pass free-form `Sort` to the
+  repository.
 - **Default ordering:** `audit.updatedAt,asc` via `SortDefaults`; it is both
   the default and the final tie-breaker. Do not add a UUID tie-breaker.
 - **Errors:** unsupported sort throws `InvalidSortException` (extends
@@ -70,14 +72,14 @@ Use the membership search implementation as the reference:
 ## Typed domain exceptions (ADR-0021)
 
 Represent each distinct service-layer domain error with a top-level exception
-class in the owning module's internal capability package:
+class in the owning capability's `.errors` subpackage (ADR-0021, ADR-0022):
 
 - **Extend the right base:** use `ValidationException` (400),
   `ConflictException` (409), or `NotFoundException` (404) from
   `crosscutting.web`; use `RuntimeException` directly only for internal
   failures that should remain generic 500 responses (for example
-  `KeycloakUserCreationException` in `identity.internal`). Do not add an
-  intermediate abstract domain-exception layer.
+  `KeycloakUserCreationException` in `identity.internal.errors`). Do not add
+  an intermediate abstract domain-exception layer.
 - **Encapsulate fixed contract details:** constructors own the fixed
   message/field/conflict-type/conflict-value strings; pass dynamic values as
   constructor arguments (`new FamilyNameAlreadyExistsException(dto.name())`,
@@ -96,9 +98,9 @@ class in the owning module's internal capability package:
   implementations: `PersonService`/`PersonServiceTest`, `FamilyService`/
   `FamilyNameConflictResolver`, `MembershipStatusService`,
   `IUserService`/`UserServiceTest`.
-- **Internal placement:** typed exceptions live in the owning
-  `{module}.internal` package as implementation types; promote to public module
-  API only if another module needs them.
+- **Internal placement:** typed exceptions live in
+  `{module}.internal[.{capability}].errors` as implementation types (ADR-0022);
+  promote to public module API only if another module needs them.
 - **Remaining cross-cutting debt:** `OrganizationIdArgumentResolver` still
   throws raw `UnauthorizedException` strings for JWT claim errors; type those
   separately if error-specific auth handling is needed.
@@ -117,10 +119,10 @@ follow the composable resolver pattern instead of parsing SQL in services:
   `saveAndFlush` makes constraint failures surface during the mapped call.
   Do not catch `DataIntegrityViolationException` or inspect SQL messages in
   services, and do not add an abstract base service/template-method wrapper.
-- **One resolver per constraint:** add an `@Component` in the owning module's
-  internal capability package implementing
-  `ConstraintViolationResolver<WriteDto>` from `crosscutting.web`. The
-  resolver owns its index-name constant, checks
+- **One resolver per constraint:** add an `@Component` implementing
+  `ConstraintViolationResolver<WriteDto>` from `crosscutting.web` in the owning
+  capability's `.resolvers` subpackage (ADR-0022). The resolver owns its
+  index-name constant, checks
   `ex.getMostSpecificCause().getMessage()`, and returns
   `Optional.of(baseApiException)` for its constraint or `Optional.empty()`
   otherwise. It must not query repositories or perform pre-checks.
@@ -170,12 +172,19 @@ follow the composable resolver pattern instead of parsing SQL in services:
   the module root package only when they are part of the module API.
 - Do not add `@VisibleForTesting` or move tests just to chase package-private
   visibility; prefer code precedent and ADR-0002.
-- Entities, repositories, mappers, services, and controllers live in
-  `{module}.internal` (often in capability subpackages).
+- Entities, repositories, mappers, services, controllers, and specifications
+  live at the capability root under `{module}.internal[.{capability}]`.
+- Place typed exceptions in `.errors`, sort/constraint resolvers in
+  `.resolvers`, validation components in `.validators`, and optional
+  configuration in `.config` (ADR-0022). Create nested subpackages only when
+  they contain types, and never expose them as public module API.
 
 ## Before finishing
 
 - [ ] ADR updated if a new cross-cutting pattern was introduced or changed.
+- [ ] Internal types follow ADR-0022: core lifecycle types at the capability
+      root, exceptions in `.errors`, sort/constraint resolvers in `.resolvers`,
+      validation components in `.validators`.
 - [ ] `Post*` write DTOs and read models stay separate (ADR-0018).
 - [ ] OpenAPI annotations updated for new/changed endpoints (ADR-0015).
 - [ ] Database constraint violations mapped via typed

@@ -45,15 +45,16 @@ error that owns its fixed message and metadata.
 ## Decision
 
 Represent each distinct service-layer domain error as a top-level typed
-exception class in the owning module's internal capability package.
+exception class in the owning capability's `.errors` subpackage (ADR-0022).
 
 ### Exception classes
 
-- Put each class directly in the package where it is thrown (for example
-  `membership.internal.people`, `membership.internal.families`,
-  `membership.internal.statuses`, `organization.internal`,
-  `identity.internal`). These are implementation types, not public module API,
-  unless a cross-module contract later requires them.
+- Put each class directly in `{module}.internal[.{capability}].errors` (for
+  example `membership.internal.people.errors`,
+  `membership.internal.families.errors`,
+  `membership.internal.statuses.errors`, `organization.internal.errors`,
+  `identity.internal.errors`). These are implementation types, not public
+  module API, unless a cross-module contract later requires them.
 - Extend the base exception matching the HTTP semantics from ADR-0013:
   `ValidationException` for 400, `ConflictException` for 409,
   `NotFoundException` for 404, or `UnauthorizedException` for 401. Extend
@@ -69,7 +70,8 @@ exception class in the owning module's internal capability package.
   only for genuinely dynamic values, resource ids, or causes.
 - Existing not-found subclasses (`PersonNotFoundException`,
   `FamilyNotFoundException`, `MembershipStatusNotFoundException`,
-  `ChurchNotFoundException`) remain unchanged and are the precedent for this
+  `ChurchNotFoundException`) remain unchanged in behavior and constructors;
+  they live in the same `.errors` subpackages and are the precedent for this
   pattern.
 
 ### Usage
@@ -92,7 +94,7 @@ exception class in the owning module's internal capability package.
 
 ### Current mappings
 
-- People (`membership.internal.people`):
+- People (`membership.internal.people.errors`):
   - `MissingFamilyIdException` → `ValidationException` (`familyId`).
   - `InvalidMembershipStatusException` → `ValidationException`
     (`membershipInfo.statusCode`).
@@ -103,20 +105,20 @@ exception class in the owning module's internal capability package.
     `membershipInfo.friendDate`).
   - `InvalidSocialNetworkException` → `ValidationException`
     (`contactInfo.socialNetwork`).
-- Families (`membership.internal.families`):
+- Families (`membership.internal.families.errors`):
   - `FamilyNameAlreadyExistsException(String name)` → `ConflictException`
     (`name`, `name`).
   - `FamilyConflictException` → `ConflictException` fallback.
-- Membership statuses (`membership.internal.statuses`):
+- Membership statuses (`membership.internal.statuses.errors`):
   - `MembershipStatusCodeAlreadyExistsException(String code)` →
     `ConflictException` (`code`, `code`).
   - `MembershipStatusDefaultAlreadyExistsException` → `ConflictException`
     (`isDefault`, `true`).
   - `MembershipStatusConflictException` → `ConflictException` fallback.
-- Organization (`organization.internal`):
+- Organization (`organization.internal.errors`):
   - `ChurchHostnameAlreadyExistsException(String hostname)` →
     `ConflictException` (`hostname`, `hostname`).
-- Identity (`identity.internal`):
+- Identity (`identity.internal.errors`):
   - `UsernameAlreadyExistsException(String username)` → `ConflictException`
     (`username`, `username`).
   - `EmailAlreadyExistsException(String email)` → `ConflictException`
@@ -193,32 +195,36 @@ if callers need to distinguish those authentication failures.
 
 ## Implementation references
 
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/MissingFamilyIdException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/InvalidMembershipStatusException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/DateOfBirthInFutureException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/BaptismDateInFutureException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/MembershipDateInFutureException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/FriendDateInFutureException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/InvalidSocialNetworkException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyNameAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyConflictException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusCodeAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusDefaultAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusConflictException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/ChurchHostnameAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/UsernameAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/EmailAlreadyExistsException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/UserNotFoundException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/KeycloakUserCreationException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/PersonNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/MissingFamilyIdException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/InvalidMembershipStatusException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/DateOfBirthInFutureException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/BaptismDateInFutureException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/MembershipDateInFutureException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/FriendDateInFutureException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/errors/InvalidSocialNetworkException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/errors/FamilyNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/errors/FamilyNameAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/errors/FamilyConflictException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/errors/MembershipStatusNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/errors/MembershipStatusCodeAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/errors/MembershipStatusDefaultAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/errors/MembershipStatusConflictException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchHostnameAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/errors/UsernameAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/errors/EmailAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/errors/UserNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/identity/internal/errors/KeycloakUserCreationException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonService.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyService.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusService.java`
 - `src/main/java/org/churchcrm/churchcrmapi/organization/internal/IChurchService.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/IUserService.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/IdentityService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyNameConflictResolver.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusCodeConflictResolver.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusDefaultConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilyNameConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/resolvers/MembershipStatusCodeConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/resolvers/MembershipStatusDefaultConflictResolver.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/PersonServiceTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/FamilyServiceTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/MembershipStatusServiceTest.java`

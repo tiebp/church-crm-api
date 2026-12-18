@@ -43,9 +43,11 @@ resolvers instead of service-local SQL message parsing.
   ```
 
 - Create one `@Component` resolver per write-DTO constraint in the owning
-  module's internal capability package. Multiple resolvers may target the same
-  DTO type. A resolver returns the mapped base API exception when the violation
-  matches its constraint, or `Optional.empty()` otherwise.
+  capability's `.resolvers` subpackage
+  (`{module}.internal[.{capability}].resolvers`, ADR-0022). Multiple resolvers
+  may target the same DTO type. A resolver returns the mapped base API
+  exception when the violation matches its constraint, or `Optional.empty()`
+  otherwise.
 - Each resolver owns its constraint/index name constant and its
   `getMostSpecificCause().getMessage()` matching. It does not query
   repositories, perform business pre-checks, or mutate state.
@@ -87,18 +89,20 @@ resolvers instead of service-local SQL message parsing.
 
 ### Current mappings
 
-- `FamilyNameConflictResolver` maps
+- `FamilyNameConflictResolver` (in
+  `membership.internal.families.resolvers`) maps
   `idx_families_unique_name_per_church` to a typed
   `FamilyNameAlreadyExistsException` (a `ConflictException` subclass) with
   conflict type `name` and value `dto.name()`.
-- `MembershipStatusCodeConflictResolver` maps
-  `idx_membership_statuses_unique_code_per_church` to a typed
-  `MembershipStatusCodeAlreadyExistsException` (a `ConflictException`
-  subclass) with conflict type `code` and value `dto.code()`.
-- `MembershipStatusDefaultConflictResolver` maps
-  `idx_membership_statuses_one_default_per_church` to a typed
-  `MembershipStatusDefaultAlreadyExistsException` (a `ConflictException`
-  subclass) with conflict type `isDefault` and value `true`.
+- `MembershipStatusCodeConflictResolver` and
+  `MembershipStatusDefaultConflictResolver` (in
+  `membership.internal.statuses.resolvers`) map
+  `idx_membership_statuses_unique_code_per_church` and
+  `idx_membership_statuses_one_default_per_church` to typed
+  `MembershipStatusCodeAlreadyExistsException` and
+  `MembershipStatusDefaultAlreadyExistsException` (both `ConflictException`
+  subclasses) with conflict type/value `code`/`dto.code()` and
+  `isDefault`/`true`, respectively.
 - `FamilyService` and `MembershipStatusService` use the helper as reference
   integrations.
 
@@ -180,10 +184,10 @@ resolvers instead of service-local SQL message parsing.
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ConstraintViolationResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ConstraintViolationExceptionResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ConflictSafeSave.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyNameConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilyNameConflictResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilyService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusCodeConflictResolver.java`
-- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusDefaultConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/resolvers/MembershipStatusCodeConflictResolver.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/resolvers/MembershipStatusDefaultConflictResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/MembershipStatusService.java`
 - `src/test/java/org/churchcrm/churchcrmapi/crosscutting/web/ConstraintViolationExceptionResolverTest.java`
 - `src/test/java/org/churchcrm/churchcrmapi/crosscutting/web/ConflictSafeSaveTest.java`

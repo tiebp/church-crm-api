@@ -4,7 +4,7 @@
 **Purpose**: This file helps AI agents generate code that follows the Church CRM architectural patterns and rules.
 
 **Last Updated**: 2026-12-17  
-**Version**: 1.3
+**Version**: 1.4
 
 ---
 
@@ -82,6 +82,10 @@ Before generating any code, verify:
 - [ ] Service-layer errors use typed exception subclasses with encapsulated
       messages/metadata; no raw base exception constructors with inline
       strings (ADR-0021)
+- [ ] Internal types use responsibility subpackages: exceptions in `.errors`,
+      sort/constraint resolvers in `.resolvers`, validation components in
+      `.validators`; core lifecycle types stay at the capability root
+      (ADR-0022)
 - [ ] Exceptions extend base exception types
 - [ ] MapStruct mapper for entity ↔ DTO conversion
 - [ ] OpenAPI annotations on endpoints
@@ -415,13 +419,14 @@ public class {Entity}Service {
 - ✅ `@Transactional` on write methods
 - ✅ Always check `organizationId` for security
 - ✅ Throw `{Entity}NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
-- ✅ Use typed exception classes in the owning internal package for all domain
-  errors; do not throw base exceptions with inline strings (ADR-0021)
+- ✅ Use typed exception classes in the owning capability's `.errors`
+  subpackage for all domain errors; do not throw base exceptions with inline
+  strings (ADRs 0021-0022)
 - ✅ Check uniqueness constraints before saving (hostname, name, etc.)
 - ✅ Save with `ConflictSafeSave.saveAndFlush(...)` and typed
-  `ConstraintViolationResolver<WriteDto>` components for flush-time constraint
-  conflicts; use a typed fallback exception and never parse SQL messages in
-  services (ADR-0020)
+  `ConstraintViolationResolver<WriteDto>` components in `.resolvers` for
+  flush-time constraint conflicts; use a typed fallback exception and never
+  parse SQL messages in services (ADRs 0020, 0022)
 - ✅ Log important operations
 - ✅ Package: `{module}.internal`
 
@@ -602,7 +607,7 @@ public record {Entity}SearchFilter(
     String name
 ) {}
 
-// 2. Internal sort whitelist
+// 2. Internal sort whitelist in {module}.internal[.{capability}].resolvers
 @Component
 public class {Entity}SortResolver implements SortResolver {
     private static final Map<String, Function<Sort.Direction, Sort>> SORT_FIELDS = Map.of(
@@ -644,7 +649,8 @@ public ResponseEntity<PageResponse<{Entity}SummaryDto>> search(
 **Key Rules**:
 - ✅ Request `page`/`pageSize` are one-based (normalized by
   `application.yml`, default 20, max 100); `PageResponse.page` is zero-based.
-- ✅ Sort is whitelisted through a `SortResolver` and resolved with
+- ✅ Sort is whitelisted through a `SortResolver` in the capability's
+  `.resolvers` subpackage (ADR-0022) and resolved with
   `PageableSortResolver.resolve`; defaults and ties use
   `audit.updatedAt,asc` (no UUID tie-breaker).
 - ✅ Unsupported `sort` throws `InvalidSortException` → 400 with
@@ -662,7 +668,7 @@ public ResponseEntity<PageResponse<{Entity}SummaryDto>> search(
 ### Template 7: Creating an Exception
 
 ```java
-package org.churchcrm.churchcrmapi.{module}.internal;
+package org.churchcrm.churchcrmapi.{module}.internal[.{capability}].errors;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 
@@ -693,8 +699,11 @@ public class {Entity}NotFoundException extends NotFoundException {
   dynamic values as constructor arguments (ADR-0021)
 - ✅ Throw typed exception classes from services/resolvers/fallbacks, not raw
   base exceptions with inline strings (ADR-0021)
-- ✅ Package: owner's `{module}.internal` capability package (implementation type;
-  do not expose as module public API unless cross-module use requires it)
+- ✅ Package: owner's `{module}.internal[.{capability}].errors` subpackage
+  (ADR-0022; implementation type, not module public API unless cross-module use
+  requires promotion)
+- ✅ Omit `{capability}` when the module has no capability split (for example
+  `organization.internal.errors`, `identity.internal.errors`)
 - ✅ GlobalExceptionHandler automatically handles all base types
 
 ---
@@ -821,17 +830,35 @@ public ResponseEntity<Dto> get(...) { }
 ├── Patch{Entity}Dto.java            # Update DTO (public API, when needed)
 ├── {Entity}Created.java             # Event (public API)
 └── internal/
-    ├── {Entity}.java                # Entity (internal)
-    ├── {Entity}Repository.java      # Repository (internal)
-    ├── {Entity}Service.java         # Service (internal)
-    ├── {Entity}Controller.java      # Controller (internal)
-    └── {Entity}Mapper.java          # Mapper (internal)
+    └── {capability}/                # Omit when module has no capability split
+        ├── {Entity}.java            # Entity (capability root)
+        ├── {Entity}Repository.java  # Repository
+        ├── {Entity}Mapper.java      # Mapper
+        ├── {Entity}Service.java     # Service
+        ├── {Entity}Controller.java  # Controller
+        ├── {Entity}Specification.java # Specification
+        ├── errors/
+        │   ├── {Entity}NotFoundException.java
+        │   ├── {Entity}NameAlreadyExistsException.java
+        │   └── {Entity}ConflictException.java
+        ├── resolvers/
+        │   ├── {Entity}SortResolver.java
+        │   └── {Entity}NameConflictResolver.java
+        ├── validators/              # When custom validation exists
+        │   ├── Valid{Field}.java
+        │   └── {Field}Validator.java
+        └── config/                  # Optional configuration/properties
 ```
 
 Implementation packages may group capabilities into subpackages (for example
-`{module}.internal.{capability}`); the `.internal` boundary applies to the
-whole subtree. Java visibility inside `.internal` is not the module boundary
-(ADR-0002); cross-module access is rejected by
+`{module}.internal.families`); the `.internal` boundary applies to the whole
+subtree. Organize each capability by responsibility (ADR-0022): keep core
+lifecycle types at the capability root and put exceptions, resolvers,
+validators, and optional config in canonical subpackages. When a module has no
+capability split, use the subpackages directly under `.internal` (for example
+`organization.internal.errors`). Nested subpackages remain implementation
+types, never public module API. Java visibility inside `.internal` is not the
+module boundary (ADR-0002); cross-module access is rejected by
 `ApplicationModules.verify()`.
 
 **Public API** (root package):
@@ -842,13 +869,18 @@ whole subtree. Java visibility inside `.internal` is not the module boundary
 - Named interfaces for shared contracts (if needed)
 
 **Internal** (`.internal` subtree):
-- Entities
-- Repositories
-- Service implementations
-- Controllers
-- Mappers
-- Sort resolvers and specifications
-- Typed domain exceptions (unless promoted to public API for cross-module use)
+- Capability root: entities/aggregates, repositories, mappers, service
+  implementations, controllers, specifications, and small one-off converters
+- `.errors`: typed domain exceptions and internal runtime wrappers (unless
+  promoted to public API for cross-module use; ADR-0021)
+- `.resolvers`: `SortResolver`/sort-field and `ConstraintViolationResolver`
+  implementations (ADRs 0019-0020)
+- `.validators`: custom Bean Validation annotations and
+  `ConstraintValidator` implementations
+- `.config`: optional configuration and properties classes (existing
+  `identity.internal.config` precedent)
+- Tests stay in the nearest existing test package rather than mirroring every
+  implementation subpackage
 
 ---
 
@@ -1060,11 +1092,12 @@ return PageResponse.from(page.map(mapper::toSummary));
 
 ## 📚 Additional Resources
 
-- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0021)
+- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0022)
 - **[.agents/skills/church-crm-backend/SKILL.md](.agents/skills/church-crm-backend/SKILL.md)** — Project-specific backend conventions and overrides for pinned upstream skills
 - **[docs/adr/0019-paged-search-filtering-and-sorting.md](docs/adr/0019-paged-search-filtering-and-sorting.md)** — Paged search, filtering, and sorting contract
 - **[docs/adr/0020-composable-constraint-violation-resolution.md](docs/adr/0020-composable-constraint-violation-resolution.md)** — Database constraint conflict resolution through typed resolvers
 - **[docs/adr/0021-typed-domain-exceptions.md](docs/adr/0021-typed-domain-exceptions.md)** — Typed domain exceptions for service-layer errors
+- **[docs/adr/0022-organize-capability-internals-by-responsibility.md](docs/adr/0022-organize-capability-internals-by-responsibility.md)** — Responsibility subpackages inside capability internals
 - **[openspec/config.yaml](openspec/config.yaml)** — OpenSpec project context and artifact rules
 
 ---
@@ -1078,10 +1111,10 @@ When implementing business rules that must be enforced at the database level:
 - **Foreign keys**: Always include CASCADE DELETE for proper relationship management
 - **Check constraints**: For complex business rules that can be expressed in SQL
 - **Conflict mapping**: Map flush-time `DataIntegrityViolationException` through
-  typed `ConstraintViolationResolver<WriteDto>` components and
+  typed `ConstraintViolationResolver<WriteDto>` components in `.resolvers` and
   `ConflictSafeSave.saveAndFlush(...)` with a service-specific typed
   `RuntimeException` fallback; keep friendly pre-checks before saving (ADRs
-  0020-0021)
+  0020-0022)
 
 Example partial unique index for one main congregation per church:
 ```sql
@@ -1122,6 +1155,9 @@ Generated code is complete when:
 ✅ Compiles without errors  
 ✅ All 8 ArchUnit rules and `ApplicationModules.verify()` pass  
 ✅ Follows templates and the project-owned backend skill  
+
+✅ Places internal types by responsibility (`errors`, `resolvers`, `validators`, capability root) per ADR-0022
+
 ✅ Has OpenAPI documentation  
 ✅ Includes organization-scoped security  
 ✅ Returns ResponseEntity from controllers  
