@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
@@ -316,6 +317,41 @@ class PersonControllerIntegrationTest {
                         .content(body))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.dateOfBirth").exists());
+
+        assertThat(personCount(churchId)).isZero();
+    }
+
+    @Test
+    void createWithMultipleInvalidFieldsReturnsAllErrorsInOneResponse() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        LocalDate future = LocalDate.now().plusDays(1);
+        String body = personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "dateOfBirth": "%s",
+                "contactInfo": {
+                  "socialNetwork": {"myspace": "jane.doe"}
+                },
+                "membershipInfo": {
+                  "statusCode": "guest",
+                  "baptismDate": "%s"
+                }
+                """.formatted(future, future));
+
+        mockMvc.perform(post("/membership/people")
+                        .with(user(churchId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.dateOfBirth").exists())
+                .andExpect(jsonPath("$.fieldErrors['membershipInfo.baptismDate']").exists())
+                .andExpect(jsonPath("$.fieldErrors['contactInfo.socialNetwork']").exists())
+                .andExpect(jsonPath("$.errors.length()").value(3))
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder(
+                        "dateOfBirth",
+                        "membershipInfo.baptismDate",
+                        "contactInfo.socialNetwork")));
 
         assertThat(personCount(churchId)).isZero();
     }

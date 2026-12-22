@@ -56,6 +56,7 @@ template:
 | [0020](0020-composable-constraint-violation-resolution.md) | Resolve database constraint violations through typed resolvers | Accepted | Persistence |
 | [0021](0021-typed-domain-exceptions.md) | Use typed domain exceptions for service-layer errors | Accepted | API |
 | [0022](0022-organize-capability-internals-by-responsibility.md) | Organize capability internals by responsibility | Accepted | Architecture |
+| [0023](0023-aggregate-service-validation-errors.md) | Aggregate service validation errors from ordered rules | Accepted | Validation |
 
 ## How to add a decision
 

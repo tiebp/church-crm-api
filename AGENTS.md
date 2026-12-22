@@ -3,8 +3,8 @@
 
 **Purpose**: This file helps AI agents generate code that follows the Church CRM architectural patterns and rules.
 
-**Last Updated**: 2026-12-17  
-**Version**: 1.4
+**Last Updated**: 2026-12-22
+**Version**: 1.6
 
 ---
 
@@ -82,6 +82,10 @@ Before generating any code, verify:
 - [ ] Service-layer errors use typed exception subclasses with encapsulated
       messages/metadata; no raw base exception constructors with inline
       strings (ADR-0021)
+- [ ] Service-level validation uses ordered pure `ValidationRule<WriteDto>`
+      components in `.validators` and
+      `ValidationRuleResolver.validateAggregated(...)` before
+      side effects/lookups; field-level 400 errors aggregate (ADR-0023)
 - [ ] Internal types use responsibility subpackages: exceptions in `.errors`,
       sort/constraint resolvers in `.resolvers`, validation components in
       `.validators`; core lifecycle types stay at the capability root
@@ -422,6 +426,13 @@ public class {Entity}Service {
 - ✅ Use typed exception classes in the owning capability's `.errors`
   subpackage for all domain errors; do not throw base exceptions with inline
   strings (ADRs 0021-0022)
+- ✅ Service-level validation uses ordered pure `ValidationRule<WriteDto>`
+  components injected as `List<ValidationRule<WriteDto>>` and evaluated with
+  `ValidationRuleResolver.validateAggregated(dto, rules)` before
+  side effects/lookups; use `validateFailFast(dto, rules)` when only the first
+  failure should be returned. Aggregated mode collects field-level
+  `ValidationException` failures and throws fieldless validation exceptions
+  immediately (ADR-0023)
 - ✅ Check uniqueness constraints before saving (hostname, name, etc.)
 - ✅ Save with `ConflictSafeSave.saveAndFlush(...)` and typed
   `ConstraintViolationResolver<WriteDto>` components in `.resolvers` for
@@ -665,6 +676,74 @@ public ResponseEntity<PageResponse<{Entity}SummaryDto>> search(
 
 ---
 
+### Template 6c: Creating a Validation Rule (ADR-0023)
+
+```java
+package org.churchcrm.churchcrmapi.{module}.internal[.{capability}].validators;
+
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationRule;
+import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
+import org.churchcrm.churchcrmapi.{module}.internal[.{capability}].errors.Invalid{Field}Exception;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+
+/**
+ * Service-level validation for {field}. Pure: reads DTO fields only.
+ */
+@Component
+@Order(100)
+public class {Field}Rule implements ValidationRule<Post{Entity}Dto> {
+
+    @Override
+    public Optional<? extends ValidationException> validate(Post{Entity}Dto target) {
+        if (/* invalid input */) {
+            return Optional.of(new Invalid{Field}Exception());
+        }
+        return Optional.empty();
+    }
+}
+```
+
+```java
+// In the owning service
+private final List<ValidationRule<Post{Entity}Dto>> validationRules;
+
+@Transactional
+public {Entity}Dto create(Post{Entity}Dto dto, UUID organizationId) {
+    ValidationRuleResolver.validateAggregated(dto, validationRules);
+    // side effects, lookups, and persistence follow only for valid input
+    return /* created DTO */;
+}
+```
+
+**Key Rules**:
+- ✅ Rule contract returns `Optional<? extends ValidationException>`; return
+  one typed exception from the capability's `.errors` subpackage or
+  `Optional.empty()` (ADR-0021, ADR-0023)
+- ✅ Package: `{module}.internal[.{capability}].validators` (ADR-0022)
+- ✅ Keep rules pure: read DTO fields only; no repositories, services,
+  transactions, mutations, or payload logging
+- ✅ Order explicitly with class-level `@Order` (for example 0, 100, 200);
+  rule order determines aggregate error order and preserves API precedence
+- ✅ Services inject `List<ValidationRule<WriteDto>>` and call
+  `ValidationRuleResolver.validateAggregated(dto, rules)` before seeding,
+  lookups, side effects, or persistence when all independent field errors
+  should be returned; use `validateFailFast(dto, rules)` when only the first
+  failure should be returned. Aggregated mode collects field-level
+  `ValidationException` failures and rethrows a single failure unchanged
+- ✅ Multi-error 400 responses retain `fieldErrors` and add an ordered
+  `errors` array of `{field, message}` entries (ADR-0013, ADR-0023)
+- ✅ Fieldless validation exceptions fail fast in aggregated mode; unexpected
+  runtime exceptions thrown by a rule propagate immediately
+- ✅ Keep Bean Validation annotations on write DTOs for request-shape checks
+- ✅ Reference implementation: `PersonService` and
+  `membership.internal.people.validators.*Rule`
+
+---
+
 ### Template 7: Creating an Exception
 
 ```java
@@ -844,9 +923,10 @@ public ResponseEntity<Dto> get(...) { }
         ├── resolvers/
         │   ├── {Entity}SortResolver.java
         │   └── {Entity}NameConflictResolver.java
-        ├── validators/              # When custom validation exists
+        ├── validators/              # When Bean Validation or service rules exist
         │   ├── Valid{Field}.java
-        │   └── {Field}Validator.java
+        │   ├── {Field}Validator.java
+        │   └── {Entity}Rule.java    # Service-level ValidationRule (ADR-0023)
         └── config/                  # Optional configuration/properties
 ```
 
@@ -876,7 +956,9 @@ module boundary (ADR-0002); cross-module access is rejected by
 - `.resolvers`: `SortResolver`/sort-field and `ConstraintViolationResolver`
   implementations (ADRs 0019-0020)
 - `.validators`: custom Bean Validation annotations and
-  `ConstraintValidator` implementations
+  `ConstraintValidator` implementations, plus pure service-level
+  `ValidationRule<WriteDto>` components evaluated by `ValidationRuleResolver`
+  (ADR-0023)
 - `.config`: optional configuration and properties classes (existing
   `identity.internal.config` precedent)
 - Tests stay in the nearest existing test package rather than mirroring every
@@ -1092,12 +1174,13 @@ return PageResponse.from(page.map(mapper::toSummary));
 
 ## 📚 Additional Resources
 
-- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0022)
+- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0023)
 - **[.agents/skills/church-crm-backend/SKILL.md](.agents/skills/church-crm-backend/SKILL.md)** — Project-specific backend conventions and overrides for pinned upstream skills
 - **[docs/adr/0019-paged-search-filtering-and-sorting.md](docs/adr/0019-paged-search-filtering-and-sorting.md)** — Paged search, filtering, and sorting contract
 - **[docs/adr/0020-composable-constraint-violation-resolution.md](docs/adr/0020-composable-constraint-violation-resolution.md)** — Database constraint conflict resolution through typed resolvers
 - **[docs/adr/0021-typed-domain-exceptions.md](docs/adr/0021-typed-domain-exceptions.md)** — Typed domain exceptions for service-layer errors
 - **[docs/adr/0022-organize-capability-internals-by-responsibility.md](docs/adr/0022-organize-capability-internals-by-responsibility.md)** — Responsibility subpackages inside capability internals
+- **[docs/adr/0023-aggregate-service-validation-errors.md](docs/adr/0023-aggregate-service-validation-errors.md)** — Ordered pure service validation rules with aggregated field errors
 - **[openspec/config.yaml](openspec/config.yaml)** — OpenSpec project context and artifact rules
 
 ---
@@ -1157,6 +1240,8 @@ Generated code is complete when:
 ✅ Follows templates and the project-owned backend skill  
 
 ✅ Places internal types by responsibility (`errors`, `resolvers`, `validators`, capability root) per ADR-0022
+
+✅ Service-level validation uses ordered pure `ValidationRule<WriteDto>` components and `ValidationRuleResolver` aggregates field-level 400 errors (ADR-0023)
 
 ✅ Has OpenAPI documentation  
 ✅ Includes organization-scoped security  

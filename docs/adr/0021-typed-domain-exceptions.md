@@ -76,10 +76,11 @@ exception class in the owning capability's `.errors` subpackage (ADR-0022).
 
 ### Usage
 
-- Services, `ConstraintViolationResolver` implementations, and
-  `ConflictSafeSave` fallbacks throw typed exception classes. Do not construct
-  raw `ValidationException`, `ConflictException`, or `NotFoundException` with
-  inline domain strings in services or resolvers.
+- Services, `ConstraintViolationResolver` implementations,
+  `ValidationRule` components (ADR-0023), and `ConflictSafeSave` fallbacks throw
+  typed exception classes. Do not construct raw `ValidationException`,
+  `ConflictException`, or `NotFoundException` with inline domain strings in
+  services or resolvers.
 - Reuse the same typed exception between an advisory pre-check and its
   constraint resolver so concurrent-race mapping and normal validation share
   one contract.

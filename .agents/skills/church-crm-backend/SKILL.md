@@ -1,6 +1,6 @@
 ---
 name: church-crm-backend
-description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, typed domain exceptions, database constraint conflict mapping, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
+description: 'Project-specific backend conventions for church-crm-api: Spring Boot 4, Spring Modulith, Spring Data JPA, MapStruct, DTOs, membership search/pagination/sorting, typed domain exceptions, service validation rules, database constraint conflict mapping, tests, and verification. Use whenever adding or changing backend code, endpoints, repositories, DTOs, or tests in this repository; this skill overrides conflicting generic guidance from pinned upstream skills.'
 ---
 
 # Church CRM API backend conventions
@@ -105,6 +105,49 @@ class in the owning capability's `.errors` subpackage (ADR-0021, ADR-0022):
   throws raw `UnauthorizedException` strings for JWT claim errors; type those
   separately if error-specific auth handling is needed.
 
+## Service validation rules (ADR-0023)
+
+Use ordered validation rules for service-level and cross-field checks; keep
+Bean Validation annotations on write DTOs for request-shape checks.
+
+- **Rule contract:** implement `ValidationRule<WriteDto>` in
+  `crosscutting.web`, returning
+  `Optional<? extends ValidationException>` (`Optional.empty()` when valid or
+  one typed validation exception from the capability's `.errors` subpackage).
+  Do not use checked exceptions or aggregate inside a rule; unexpected runtime
+  failures must be thrown directly, not returned.
+- **Placement and purity:** add each rule as a `@Component` in the owning
+  capability's `.validators` subpackage (ADR-0022). Rules read DTO fields only;
+  never query repositories, load entities, call services, start transactions,
+  or log payloads. Existence, uniqueness, status, and tenant-ownership lookups
+  stay in the service.
+- **Ordering:** annotate rule classes with `@Order` (for example 0, 100, 200)
+  to state precedence explicitly. Spring injects the ordered list; rule order
+  determines aggregate error order and the first `fieldErrors` message.
+- **Service wiring:** inject `List<ValidationRule<WriteDto>>` via constructor
+  and call `ValidationRuleResolver.validateAggregated(dto, rules)` before side
+  effects, seeding, lookups, or persistence when all independent field errors
+  should be returned; use `validateFailFast(dto, rules)` when only the first
+  failure should be returned. Never inject an untyped rule list, generic
+  registry, or `ApplicationContext`.
+- **Typed exceptions:** rules return or throw the same typed exceptions used by
+  the service (ADR-0021), preserving HTTP status, ProblemDetail shape, and
+  field keys. Changing rule order or the first reported error is an API change.
+- **Aggregation:** `validateAggregated(...)` evaluates all rules and collects
+  field-level `ValidationException` failures. One failure is rethrown
+  unchanged; multiple failures become `AggregateValidationException`. The
+  ProblemDetail keeps `fieldErrors` (first message per field) and adds an
+  ordered `errors` array of `{field, message}` entries when more than one error
+  exists. Fieldless validation exceptions fail fast; unexpected runtime
+  exceptions thrown by a rule propagate immediately. `validateFailFast(...)`
+  stops at the first returned exception for callers that need precedence or
+  dependent checks.
+- **Reference implementation:** `PersonService.create` injects six
+  `ValidationRule<PostPersonDto>` components in
+  `membership.internal.people.validators`; `PersonValidationRulesTest` and
+  `PersonServiceTest` cover the rules and wiring, and
+  `ValidationRuleResolverTest` covers aggregation and fail-fast behavior.
+
 ## Database constraint conflicts (ADR-0020)
 
 When a write can violate a Flyway-defined unique or partial-unique constraint,
@@ -175,9 +218,10 @@ follow the composable resolver pattern instead of parsing SQL in services:
 - Entities, repositories, mappers, services, controllers, and specifications
   live at the capability root under `{module}.internal[.{capability}]`.
 - Place typed exceptions in `.errors`, sort/constraint resolvers in
-  `.resolvers`, validation components in `.validators`, and optional
-  configuration in `.config` (ADR-0022). Create nested subpackages only when
-  they contain types, and never expose them as public module API.
+  `.resolvers`, Bean Validation and `ValidationRule` components in
+  `.validators`, and optional configuration in `.config` (ADR-0022). Create
+  nested subpackages only when they contain types, and never expose them as
+  public module API.
 
 ## Before finishing
 
@@ -193,6 +237,11 @@ follow the composable resolver pattern instead of parsing SQL in services:
 - [ ] Service/resolver domain errors use typed exception subclasses with
       encapsulated messages and metadata; no raw base exception constructors
       with inline strings (ADR-0021).
+- [ ] Service-level validation uses ordered pure `ValidationRule<WriteDto>`
+      components in `.validators` and
+      `ValidationRuleResolver.validateAggregated(...)` before
+      side effects/lookups; use `validateFailFast(...)` when only the first
+      failure should be returned (ADR-0023).
 - [ ] Controller methods return `ResponseEntity<T>`; `@OrganizationId` is
       `UUID` (ADR-0014).
 - [ ] Tests cover happy path, validation errors, cross-tenant isolation

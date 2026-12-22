@@ -4,14 +4,14 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageResponse;
 import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
-import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationRule;
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationRuleResolver;
 import org.churchcrm.churchcrmapi.membership.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
-import org.churchcrm.churchcrmapi.membership.internal.people.validators.SocialNetworkValidator;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
@@ -20,9 +20,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * Service for Person operations.
@@ -40,20 +39,19 @@ public class PersonService {
     private final MembershipStatusSeeder statusSeeder;
     private final PersonMapper mapper;
     private final PersonSortResolver personSortResolver;
+    private final List<ValidationRule<PostPersonDto>> validationRules;
 
     /**
      * Creates a person inside an existing family in the caller's church.
      *
-     * <p>Order matters: seeding first because the native seed query clears the
-     * persistence context, then family and active-status resolution, then the
-     * remaining business validation, and finally the person with its JSONB
-     * social networks.</p>
+     * <p>Input validation rules run before any database work. Seeding runs
+     * before family and active-status resolution because the native seed query
+     * clears the persistence context; the person is persisted last with its
+     * JSONB social networks.</p>
      */
     @Transactional
     public PersonDto create(PostPersonDto dto, UUID churchId) {
-        if (dto.familyId() == null) {
-            throw new MissingFamilyIdException();
-        }
+        ValidationRuleResolver.validateAggregated(dto, validationRules);
 
         statusSeeder.seed(churchId);
 
@@ -64,8 +62,6 @@ public class PersonService {
         MembershipStatus status = membershipStatusRepository
                 .findByChurchIdAndCodeAndActiveTrue(churchId, statusCode)
                 .orElseThrow(InvalidMembershipStatusException::new);
-
-        validateBusinessRules(dto);
 
         Person entity = mapper.toEntity(dto);
         entity.setChurchId(churchId);
@@ -105,44 +101,6 @@ public class PersonService {
                 pageable);
 
         return PageResponse.from(people.map(mapper::toListItem));
-    }
-
-    private void validateBusinessRules(PostPersonDto dto) {
-        LocalDate today = LocalDate.now();
-        if (dto.dateOfBirth() != null && dto.dateOfBirth().isAfter(today)) {
-            throw new DateOfBirthInFutureException();
-        }
-
-        PostPersonMembershipInfoDto membershipInfo = dto.membershipInfo();
-        if (membershipInfo != null) {
-            validateNotFuture(membershipInfo.baptismDate(), today, BaptismDateInFutureException::new);
-            validateNotFuture(membershipInfo.membershipDate(), today, MembershipDateInFutureException::new);
-            validateNotFuture(membershipInfo.friendDate(), today, FriendDateInFutureException::new);
-        }
-
-        PostPersonContactInfoDto contactInfo = dto.contactInfo();
-        if (contactInfo != null && contactInfo.socialNetwork() != null) {
-            contactInfo.socialNetwork().forEach((networkCode, handle) -> {
-                boolean validCode = networkCode != null
-                        && SocialNetworkValidator.ALLOWED_CODES.contains(networkCode);
-                boolean validHandle = handle != null
-                        && !handle.isBlank()
-                        && handle.length() <= SocialNetworkValidator.MAX_HANDLE_LENGTH;
-
-                if (!validCode || !validHandle) {
-                    throw new InvalidSocialNetworkException();
-                }
-            });
-        }
-    }
-
-    private void validateNotFuture(
-            LocalDate value,
-            LocalDate today,
-            Supplier<ValidationException> exceptionSupplier) {
-        if (value != null && value.isAfter(today)) {
-            throw exceptionSupplier.get();
-        }
     }
 
 }

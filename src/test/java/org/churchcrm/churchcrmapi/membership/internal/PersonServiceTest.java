@@ -1,6 +1,7 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
+import org.churchcrm.churchcrmapi.crosscutting.web.AggregateValidationException;
 import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
@@ -16,15 +17,16 @@ import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.people.validators.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -72,11 +74,28 @@ class PersonServiceTest {
     @Spy
     private PersonSortResolver personSortResolver = new PersonSortResolver();
 
-    @InjectMocks
     private PersonService service;
 
+    @BeforeEach
+    void setUp() {
+        service = new PersonService(
+                repository,
+                familyRepository,
+                membershipStatusRepository,
+                statusSeeder,
+                mapper,
+                personSortResolver,
+                List.of(
+                        new MissingFamilyIdRule(),
+                        new DateOfBirthNotInFutureRule(),
+                        new BaptismDateNotInFutureRule(),
+                        new MembershipDateNotInFutureRule(),
+                        new FriendDateNotInFutureRule(),
+                        new SocialNetworkRule()));
+    }
+
     @Test
-    void createSeedsResolvesValidatesPersistsAndReturnsCreatedDto() {
+    void createValidatesSeedsResolvesPersistsAndReturnsCreatedDto() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         UUID personId = UUID.randomUUID();
@@ -250,7 +269,6 @@ class PersonServiceTest {
     void createRejectsFutureDateOfBirthAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
 
         var dto = new PostPersonDto(
                 familyId,
@@ -265,14 +283,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("dateOfBirth"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test
     void createRejectsFutureMembershipDatesAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
         LocalDate future = LocalDate.now().plusDays(1);
 
         var dto = new PostPersonDto(
@@ -288,14 +305,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.baptismDate"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test
     void createRejectsFutureMembershipDateAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
         LocalDate future = LocalDate.now().plusDays(1);
 
         var dto = new PostPersonDto(
@@ -311,14 +327,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.membershipDate"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test
     void createRejectsFutureFriendDateAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
         LocalDate future = LocalDate.now().plusDays(1);
 
         var dto = new PostPersonDto(
@@ -334,14 +349,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.friendDate"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test
     void createRejectsUnknownSocialNetworkAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
 
         var dto = new PostPersonDto(
                 familyId,
@@ -356,14 +370,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test
     void createRejectsBlankSocialNetworkHandleAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        arrangeSuccessfulLookups(churchId, familyId);
 
         var dto = new PostPersonDto(
                 familyId,
@@ -378,7 +391,38 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+    }
+
+    @Test
+    void createAggregatesIndependentValidationFailuresAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        LocalDate future = LocalDate.now().plusDays(1);
+
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                FamilyRoleDto.OTHER,
+                future,
+                new PostPersonContactInfoDto(
+                        null, null, null, null, Map.of("myspace", "jane.doe")),
+                new PostPersonMembershipInfoDto("member", future, null, null));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(AggregateValidationException.class)
+                .satisfies(ex -> {
+                    ValidationException validationException = (ValidationException) ex;
+
+                    assertThat(validationException.getFieldErrors())
+                            .containsKeys(
+                                    "dateOfBirth",
+                                    "membershipInfo.baptismDate",
+                                    "contactInfo.socialNetwork");
+                    assertThat(validationException.getErrors()).hasSize(3);
+                });
+
+        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
     }
 
     @Test

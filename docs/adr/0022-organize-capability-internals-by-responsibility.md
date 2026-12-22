@@ -68,7 +68,10 @@ they contain types:
   `resolvers`, not `resolver`.
 - `.validators` — custom Jakarta Bean Validation annotations and their
   `ConstraintValidator` implementations (for example `ValidSocialNetwork` and
-  `SocialNetworkValidator`). Use `validators`, not `validator` or `validation`.
+  `SocialNetworkValidator`), plus pure service-level `ValidationRule`
+  components evaluated by `ValidationRuleResolver` (for example
+  `MissingFamilyIdRule` and `SocialNetworkRule`; ADR-0023). Use `validators`,
+  not `validator` or `validation`.
 - `.config` — capability/module configuration and configuration-properties
   classes, following the existing `identity.internal.config` precedent. Do not
   create a config class for convenience if plain Spring components suffice.
@@ -97,7 +100,8 @@ The layout is therefore:
         │   └── {Entity}NameConflictResolver.java
         ├── validators/
         │   ├── Valid{Field}.java
-        │   └── {Field}Validator.java
+        │   ├── {Field}Validator.java
+        │   └── {Entity}Rule.java      # service ValidationRule (ADR-0023)
         └── config/                    # only when needed
 ```
 
@@ -205,6 +209,8 @@ The layout is therefore:
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/resolvers/PersonSortResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/validators/ValidSocialNetwork.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/validators/SocialNetworkValidator.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/validators/MissingFamilyIdRule.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/validators/SocialNetworkRule.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/errors/FamilyNotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilyNameConflictResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilySortResolver.java`

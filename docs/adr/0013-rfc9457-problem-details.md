@@ -31,8 +31,12 @@ and a single global handler:
   `ResponseEntityExceptionHandler`) maps each type to a `ProblemDetail` with
   `title`, `detail`, `type` (`about:blank`), and a `timestamp` property.
 - Extra, non-sensitive properties are added where useful:
-  `fieldErrors`, `conflictType`, `conflictValue`, `requiredPermission`,
-  `resource`, `allowedFields`.
+  `fieldErrors`, `errors`, `conflictType`, `conflictValue`,
+  `requiredPermission`, `resource`, `allowedFields`.
+- `fieldErrors` remains a map of field name to the first error message for that
+  field. When a validation failure contains multiple field-level errors, an
+  `errors` array of `{"field": "...", "message": "..."}` entries is also added
+  in evaluation order; it preserves duplicate fields (ADR-0023).
 - Spring's `MethodArgumentNotValidException` is converted to a 400 with
   `fieldErrors`.
 - `AccessDeniedException` is mapped to a generic 403.
@@ -81,6 +85,8 @@ and a single global handler:
 
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/internal/GlobalExceptionHandler.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ValidationException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/AggregateValidationException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ValidationError.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/NotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ConflictException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ForbiddenException.java`

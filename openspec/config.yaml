@@ -13,7 +13,7 @@ context: |
   - MapStruct 1.6, Lombok, SpringDoc OpenAPI, ArchUnit 1.3, JUnit 5/Mockito, Datafaker
   - Terraform (mrparkers/keycloak) provisions the realm, clients, roles, and groups
 
-  Architecture — docs/adr/ is the source of truth (ADRs 0001-0022). Link ADRs by
+  Architecture — docs/adr/ is the source of truth (ADRs 0001-0023). Link ADRs by
   number instead of restating decisions. Style: modular monolith; each direct
   subpackage is a Spring Modulith module, `{module}/` is its public API, and
   `{module}.internal/` is its implementation (enforced by
@@ -40,6 +40,7 @@ context: |
   - ADR-0020: flush-time database constraint violations map through typed `ConstraintViolationResolver<WriteDto>` components and `ConflictSafeSave.saveAndFlush(...)` with a `RuntimeException` fallback; keep service pre-checks
   - ADR-0021: service-layer errors use typed exception subclasses in the owning capability's `.errors` subpackage with encapsulated message/field/conflict metadata; base exceptions and GlobalExceptionHandler stay unchanged
   - ADR-0022: capability internals keep core lifecycle types at the capability root and organize implementation types into responsibility subpackages (`.errors`, `.resolvers`, `.validators`, optional `.config`); nested packages remain implementation types, never public API
+  - ADR-0023: service-level validation uses ordered pure `ValidationRule<WriteDto>` components in `.validators` returning `Optional<? extends ValidationException>`, and `ValidationRuleResolver` with explicit `validateAggregated(...)` and `validateFailFast(...)` methods before side effects/lookups; aggregated mode collects field-level `ValidationException` failures, rethrows a single failure unchanged, fails fast on fieldless failures, and adds an ordered `errors` array to multi-error ProblemDetails while preserving `fieldErrors`; unexpected thrown runtime exceptions propagate; rules return typed `.errors` exceptions and do not access repositories
 
   Domain: multi-tenant church administration (churches, congregations, users; members,
   families, groups, events, and donations later). Data outside the caller's organization
@@ -55,6 +56,7 @@ context: |
   - Separate write (`Post*`) and read DTOs; list responses use query-shaped read models and `PageResponse<T>`; follow ADR-0019 for paged search/filtering/sorting
   - Map flush-time database constraint violations through typed `ConstraintViolationResolver<WriteDto>` components in `.resolvers` and `ConflictSafeSave.saveAndFlush(...)`; never parse SQL messages in services (ADR-0020, ADR-0022)
   - Throw typed domain exception subclasses in services, resolvers, and fallbacks instead of raw base exceptions with inline message/field/conflict strings; keep base exception classes and GlobalExceptionHandler unchanged and place exceptions in `.errors` (ADR-0021, ADR-0022)
+  - Use ordered pure `ValidationRule<WriteDto>` components in `.validators` returning `Optional<? extends ValidationException>`, inject `List<ValidationRule<WriteDto>>` into services, and call `ValidationRuleResolver.validateAggregated(dto, rules)` or `validateFailFast(dto, rules)` before side effects or lookups; return typed `.errors` exceptions, aggregate field-level 400 failures in aggregated mode, and fail fast on fieldless validation exceptions (ADR-0023)
   - Address is optional in creation DTOs; use null when no address is provided
   - Never log or expose secrets, tokens, passwords, or personal data
   - New entities require a Flyway migration with matching audit columns and constraints
@@ -95,6 +97,7 @@ rules:
     - Keep write and read DTOs separate per ADR-0018
     - Map flush-time constraint conflicts through typed `ConstraintViolationResolver` components in `.resolvers` and `ConflictSafeSave` with a `RuntimeException` fallback per ADR-0020 and ADR-0022
     - Use typed domain exception subclasses with encapsulated messages/metadata in the owning capability's `.errors` subpackage per ADR-0021 and ADR-0022
+    - For service-level validation, define ordered pure `ValidationRule<WriteDto>` components in `.validators` and call `ValidationRuleResolver.validateAggregated(...)` or `validateFailFast(...)` before side effects or lookups; retain Bean Validation annotations on write DTOs per ADR-0023
     - Cover security, validation, database constraints, and cross-module event behavior
     - Explicitly address ADR-0003 (tenant), ADR-0004 (org scope), ADR-0005 (404), and ADR-0012 (events) when relevant
     - Address fields are optional in creation DTOs; use null when no address is provided
@@ -106,7 +109,7 @@ rules:
     - "End every change with verification tasks: ./mvnw clean compile, ./mvnw test -Dtest=ArchitectureTest, and the relevant test suite"
     - Run the full ./mvnw test suite when behavior changes; integration tests require PostgreSQL and Keycloak
     - Follow existing Lombok, MapStruct, and naming conventions; do not require package-private services/repositories (see ADR-0002)
-    - Follow ADR-0018 for write/read DTO separation, ADR-0019 for paged search/filtering/sorting, ADR-0020 for database constraint conflict mapping, ADR-0021 for typed domain exceptions, and ADR-0022 for internal package placement when applicable
+    - Follow ADR-0018 for write/read DTO separation, ADR-0019 for paged search/filtering/sorting, ADR-0020 for database constraint conflict mapping, ADR-0021 for typed domain exceptions, ADR-0022 for internal package placement, and ADR-0023 for aggregated service validation rules when applicable
 
 # Per-operation advisory guidance (optional)
 operations:
