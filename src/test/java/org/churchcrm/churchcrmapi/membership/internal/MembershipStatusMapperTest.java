@@ -2,6 +2,9 @@ package org.churchcrm.churchcrmapi.membership.internal;
 
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusMapper;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusMapperImpl;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;

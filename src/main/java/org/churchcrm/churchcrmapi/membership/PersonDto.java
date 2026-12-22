@@ -28,7 +28,7 @@ public record PersonDto(
         PersonNameDto name,
 
         @Schema(description = "Family role code", example = "wife")
-        String familyRole,
+        FamilyRoleDto familyRole,
 
         @Schema(description = "Birth date", example = "1985-04-12")
         LocalDate dateOfBirth,

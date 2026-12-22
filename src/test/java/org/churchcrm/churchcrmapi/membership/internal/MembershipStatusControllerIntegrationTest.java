@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.churchcrm.churchcrmapi.membership.CreateMembershipStatusDto;
 import org.churchcrm.churchcrmapi.membership.MembershipStatusDto;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,7 +23,6 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 

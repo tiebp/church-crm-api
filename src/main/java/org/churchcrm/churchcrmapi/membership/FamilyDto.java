@@ -4,10 +4,11 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /**
- * DTO for Family.
+ * Family read model.
  * Immutable record type for API responses.
  */
 @Schema(description = "Family information")
@@ -26,6 +27,9 @@ public record FamilyDto(
 
         @Schema(description = "Wedding date", example = "2005-06-18")
         LocalDate weddingDate,
+
+        @Schema(description = "People in this family")
+        List<PersonDto> people,
 
         @Schema(description = "User who created this family")
         String createdBy,

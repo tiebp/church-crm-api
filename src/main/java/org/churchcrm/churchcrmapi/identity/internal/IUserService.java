@@ -5,9 +5,11 @@ import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.identity.CreateUserDto;
 import org.churchcrm.churchcrmapi.identity.UserDto;
 import org.churchcrm.churchcrmapi.identity.internal.config.KeycloakProperties;
+import org.churchcrm.churchcrmapi.identity.internal.errors.EmailAlreadyExistsException;
+import org.churchcrm.churchcrmapi.identity.internal.errors.KeycloakUserCreationException;
+import org.churchcrm.churchcrmapi.identity.internal.errors.UserNotFoundException;
+import org.churchcrm.churchcrmapi.identity.internal.errors.UsernameAlreadyExistsException;
 import org.churchcrm.churchcrmapi.organization.ChurchCreated;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.keycloak.admin.client.Keycloak;
 import org.keycloak.representations.idm.CredentialRepresentation;
 import org.keycloak.representations.idm.UserRepresentation;
@@ -53,19 +55,11 @@ class UserService implements IUserService {
     public UserDto createUser(CreateUserDto dto, UUID organizationId, boolean firstUser) {
         // Validation - check uniqueness constraints
         if (repository.existsByUsernameAndChurchId(dto.username(), organizationId)) {
-            throw new ConflictException(
-                "User with this username already exists in this organization",
-                "username",
-                dto.username()
-            );
+            throw new UsernameAlreadyExistsException(dto.username());
         }
 
         if (repository.existsByEmailAndChurchId(dto.email(), organizationId)) {
-            throw new ConflictException(
-                "User with this email already exists in this organization",
-                "email",
-                dto.email()
-            );
+            throw new EmailAlreadyExistsException(dto.email());
         }
 
         var groups = firstUser ? List.of("ADMINS") : List.of("USERS");
@@ -119,7 +113,7 @@ class UserService implements IUserService {
             if (response.getStatus() != 201) {
                 String errorMessage = response.readEntity(String.class);
                 log.error("Failed to create user in Keycloak. Status: {}, Error: {}", response.getStatus(), errorMessage);
-                throw new RuntimeException("Failed to create user in Keycloak. Status: " + response.getStatus());
+                throw new KeycloakUserCreationException(response.getStatus());
             }
 
             // Extract created user ID from Location header
@@ -135,11 +129,11 @@ class UserService implements IUserService {
     @Override
     public UserDto getById(UUID id, UUID organizationId) {
         User user = repository.findById(id)
-            .orElseThrow(() -> new NotFoundException("User", id));
+            .orElseThrow(() -> new UserNotFoundException(id));
         
         // Security: verify organization match
         if (!user.getChurchId().equals(organizationId)) {
-            throw new NotFoundException("User", id);  // 404, not 403
+            throw new UserNotFoundException(id);  // 404, not 403
         }
         
         return mapper.toDto(user);

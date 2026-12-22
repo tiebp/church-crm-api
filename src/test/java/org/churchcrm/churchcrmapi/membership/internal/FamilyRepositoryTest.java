@@ -1,9 +1,16 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
+import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
+import org.churchcrm.churchcrmapi.membership.internal.families.Family;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyMapper;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +27,9 @@ class FamilyRepositoryTest {
 
     @Autowired
     private FamilyRepository repository;
+
+    @Autowired
+    private FamilyMapper mapper;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -82,6 +92,74 @@ class FamilyRepositoryTest {
                 """, Integer.class);
 
         assertThat(indexCount).isEqualTo(2);
+    }
+
+    @Test
+    void findByChurchIdAndIdIsScopedToChurch() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        Family family = repository.saveAndFlush(family(churchX, "Doe"));
+
+        assertThat(repository.findByChurchIdAndId(churchX, family.getId()))
+                .contains(family);
+        assertThat(repository.findByChurchIdAndId(churchY, family.getId())).isEmpty();
+    }
+
+    @Test
+    void searchIsChurchScopedAndFiltersByName() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        repository.saveAndFlush(family(churchX, "Doe Family"));
+        repository.saveAndFlush(family(churchX, "Smith Family"));
+        repository.saveAndFlush(family(churchY, "Doe Family"));
+
+        Page<Family> page = repository.findAll(
+                mapper.toSpecification(new FamilySearchFilter("Doe Family"), churchX),
+                PageRequest.of(0, 20, Sort.by("name", "id")));
+
+        assertThat(page.getContent()).extracting(Family::getName)
+                .containsExactly("Doe Family");
+        assertThat(page.getTotalElements()).isEqualTo(1);
+        assertThat(page.getTotalPages()).isEqualTo(1);
+    }
+
+    @Test
+    void searchPaginatesAndSortsByNameAscending() {
+        UUID churchId = UUID.randomUUID();
+        repository.saveAndFlush(family(churchId, "Zeta"));
+        repository.saveAndFlush(family(churchId, "Alpha"));
+        repository.saveAndFlush(family(churchId, "Beta"));
+
+        Page<Family> firstPage = repository.findAll(
+                mapper.toSpecification(new FamilySearchFilter(null), churchId),
+                PageRequest.of(0, 2, Sort.by("name", "id")));
+
+        assertThat(firstPage.getContent()).extracting(Family::getName)
+                .containsExactly("Alpha", "Beta");
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.isFirst()).isTrue();
+        assertThat(firstPage.isLast()).isFalse();
+
+        Page<Family> secondPage = repository.findAll(
+                mapper.toSpecification(new FamilySearchFilter(null), churchId),
+                PageRequest.of(1, 2, Sort.by("name", "id")));
+
+        assertThat(secondPage.getContent()).extracting(Family::getName)
+                .containsExactly("Zeta");
+        assertThat(secondPage.isLast()).isTrue();
+    }
+
+    @Test
+    void batchFamilyLookupIsScopedToChurch() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        Family familyX = repository.saveAndFlush(family(churchX, "Doe"));
+        Family familyY = repository.saveAndFlush(family(churchY, "Smith"));
+
+        assertThat(repository.findByChurchIdAndIdIn(churchX, List.of(familyX.getId(), familyY.getId())))
+                .extracting(Family::getId)
+                .containsExactly(familyX.getId());
     }
 
     private Family family(UUID churchId, String name) {

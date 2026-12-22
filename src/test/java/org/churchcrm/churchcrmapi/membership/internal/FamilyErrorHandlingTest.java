@@ -1,6 +1,7 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
-import org.churchcrm.churchcrmapi.membership.CreateFamilyDto;
+import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyService;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,7 @@ class FamilyErrorHandlingTest {
 
     @Test
     void unexpectedFailureReturnsGenericProblemDetail() throws Exception {
-        when(service.create(any(CreateFamilyDto.class), any(UUID.class)))
+        when(service.create(any(PostFamilyDto.class), any(UUID.class)))
                 .thenThrow(new IllegalStateException("sensitive internal detail"));
 
         mockMvc.perform(post("/membership/families")

@@ -35,12 +35,19 @@ non-admin calling an admin endpoint), which are handled by Spring Security and
 The global exception handler also sanitizes 404 details to `"<ResourceType> not
 found"` so the response does not echo the requested id.
 
+List and search filters follow the same non-disclosure rule. A filter value that
+references another church's resource (for example `familyId`), or an unknown
+status code, is not a resource lookup: return an empty page with zero totals
+rather than 404 or 400 (ADR-0019).
+
 ## Consequences
 
 ### Positive
 
 - Resource existence is not leaked across tenants.
 - Consistent behavior across modules (`ChurchService`, `UserService`).
+- Paged search totals and filter behavior do not disclose cross-tenant
+  existence.
 - Clients cannot distinguish "does not exist" from "belongs to someone else".
 
 ### Negative / trade-offs
@@ -54,7 +61,8 @@ found"` so the response does not echo the requested id.
 
 - This is a security-through-obscurity control, not a substitute for correct
   authorization checks. Every scoped query must still verify ownership.
-- Future list/search endpoints must not leak counts or metadata across tenants.
+- List/search endpoints must not leak counts or metadata across tenants;
+  cross-church filters return empty pages (ADR-0019).
 
 ## Alternatives considered
 
@@ -71,6 +79,9 @@ found"` so the response does not echo the requested id.
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/ForbiddenException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/internal/GlobalExceptionHandler.java`
 - `src/main/java/org/churchcrm/churchcrmapi/organization/internal/IChurchService.java`
-- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/ChurchNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchNotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/IUserService.java`
 - `src/test/java/org/churchcrm/churchcrmapi/identity/internal/UserServiceTest.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySpecification.java`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/people/PersonSpecification.java`
+- `docs/adr/0019-paged-search-filtering-and-sorting.md`

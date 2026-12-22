@@ -13,22 +13,26 @@ without depending on its entities, repositories, or service implementations.
 Without a clear convention, code from one module leaks into another, and the
 module boundary becomes cosmetic.
 
-Java package-private visibility is the only language-level tool available
-inside a single Maven module, so the layout must make the intended public
-surface obvious.
+Because all modules live in one Maven module, Java's compiler cannot prevent
+one module from importing another module's implementation types. The intended
+public surface must therefore be obvious by convention, and Spring Modulith
+must enforce the boundary in tests and CI.
 
 ## Decision
 
 Use a consistent two-level package layout per module:
 
 - **`{module}/`** (root package) — the public API:
-  - request/response DTOs (`ChurchDto`, `CreateChurchDto`, `UserDto`, ...)
+  - request/response DTOs and read models (`ChurchDto`, `PostFamilyDto`,
+    `FamilySummaryDto`, `PersonListItemDto`, ...)
+  - search/filter query records (`FamilySearchFilter`, `PersonSearchFilter`)
   - integration events (`ChurchCreated`, `UserCreated`)
   - named interfaces for shared contracts (`@NamedInterface`)
 - **`{module}.internal/`** — the implementation:
   - JPA entities (`Church`, `Congregation`, `User`, `Address`)
   - repositories, services, mappers, controllers, exceptions
-  - package-private where possible
+  - capability subpackages are allowed inside `.internal` (for example
+    `membership.internal.families`, `membership.internal.people`)
 
 Cross-cutting packages expose named interfaces so other modules can use only
 the intended surface:
@@ -36,9 +40,13 @@ the intended surface:
 - `org.churchcrm.churchcrmapi.crosscutting.web` → `@NamedInterface("web")`
 - `org.churchcrm.churchcrmapi.crosscutting.auditing` → `@NamedInterface("auditing")`
 
-Implementation types are declared package-private unless a framework or test
-requires otherwise (for example, controllers are public for Spring MVC and
-`UserService` is package-private behind `IUserService`).
+Spring Modulith treats `{module}.internal/` as inaccessible to other modules;
+`ApplicationModules.verify()` fails the build when another module references
+it. Inside `.internal`, Java visibility is not the module boundary: types may
+be public when needed by sibling internal subpackages, Spring/MapStruct/JPA, or
+tests. Use package-private only when it is convenient, not as a mandated rule
+(existing examples include `UserService`, which is package-private behind
+`IUserService`).
 
 ## Consequences
 
@@ -52,15 +60,19 @@ requires otherwise (for example, controllers are public for Spring MVC and
 ### Negative / trade-offs
 
 - More packages and more indirection (interfaces plus implementations).
-- Package-private types require tests to live in the same package.
+- The boundary protects other modules, but decomposition and visibility inside
+  one module remain a review concern.
 - Controllers living in `.internal` means they are implementation details, not
   reusable module API.
 
 ### Risks and follow-ups
 
-- The convention is partly enforced by `modules.verify()` and partly by review.
-  There is no ArchUnit rule that forbids a module from importing another
-  module's `.internal` package directly; consider adding one.
+- Cross-module isolation is enforced by `ApplicationModules.verify()` in
+  `ChurchCrmApiApplicationTests`; it rejects dependencies from another module
+  on `.internal`. ArchUnit remains focused on entity/controller design rules
+  (ADR-0014).
+- Do not move tests or add visibility laundering only to satisfy an outdated
+  package-private expectation; follow the module boundary and this ADR.
 
 ## Alternatives considered
 
@@ -79,5 +91,11 @@ requires otherwise (for example, controllers are public for Spring MVC and
 - `src/main/java/org/churchcrm/churchcrmapi/identity/` — public DTOs/events
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/` — `User`,
   `UserService`, `UserController`, `UserMapper`
+- `src/main/java/org/churchcrm/churchcrmapi/membership/` — public DTOs, search
+  filters, and list read models
+- `src/main/java/org/churchcrm/churchcrmapi/membership/internal/` — capability
+  subpackages (`families`, `people`, `statuses`)
+- `src/test/java/org/churchcrm/churchcrmapi/ChurchCrmApiApplicationTests.java`
+  — `ApplicationModules.verify()`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/web/package-info.java`
 - `src/main/java/org/churchcrm/churchcrmapi/crosscutting/auditing/package-info.java`

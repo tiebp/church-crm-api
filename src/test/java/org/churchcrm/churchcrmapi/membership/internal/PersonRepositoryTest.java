@@ -1,8 +1,19 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
+import jakarta.persistence.EntityManager;
+import org.churchcrm.churchcrmapi.membership.internal.families.Family;
+import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
+import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
+import org.churchcrm.churchcrmapi.membership.PersonSearchFilter;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +31,9 @@ class PersonRepositoryTest {
     private PersonRepository repository;
 
     @Autowired
+    private PersonMapper mapper;
+
+    @Autowired
     private FamilyRepository familyRepository;
 
     @Autowired
@@ -27,6 +41,9 @@ class PersonRepositoryTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private EntityManager entityManager;
 
     @Test
     void lookupsAreScopedToChurchAndFamily() {
@@ -127,6 +144,186 @@ class PersonRepositoryTest {
                 .containsEntry("instagram", "janedoe");
     }
 
+    @Test
+    void findByChurchIdAndIdIsScopedToChurch() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        UUID familyId = createFamily(churchX, "Doe");
+        createStatus(churchX, "member");
+        Person person = repository.saveAndFlush(person(churchX, familyId, "member"));
+
+        assertThat(repository.findByChurchIdAndId(churchX, person.getId()))
+                .contains(person);
+        assertThat(repository.findByChurchIdAndId(churchY, person.getId())).isEmpty();
+    }
+
+    @Test
+    void searchMatchesFirstNameCaseInsensitivelyAndIsChurchScoped() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        UUID familyX = createFamily(churchX, "Doe");
+        UUID familyY = createFamily(churchY, "Other");
+        createStatus(churchX, "member");
+        createStatus(churchY, "member");
+        Person jane = repository.saveAndFlush(positionedPerson(
+                churchX, familyX, "Jane", "Ann", "Doe", "wife", "member"));
+        repository.saveAndFlush(positionedPerson(
+                churchX, familyX, "John", "Robert", "Smith", "husband", "member"));
+        repository.saveAndFlush(positionedPerson(
+                churchY, familyY, "Jane", "Ann", "Doe", "wife", "member"));
+
+        Page<Person> byFirstName = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter("JANE", null, null, null), churchX),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(byFirstName.getContent()).extracting(Person::getId)
+                .containsExactly(jane.getId());
+
+        Page<Person> byFirstNameFragment = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter("an", null, null, null), churchX),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(byFirstNameFragment.getContent()).extracting(Person::getId)
+                .containsExactly(jane.getId());
+    }
+
+    @Test
+    void searchFiltersByFamilyFamilyRoleAndStatusCode() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyA = createFamily(churchId, "Doe");
+        UUID familyB = createFamily(churchId, "Smith");
+        createStatus(churchId, "member");
+        createStatus(churchId, "guest");
+        Person wife = repository.saveAndFlush(positionedPerson(
+                churchId, familyA, "Jane", null, "Doe", "wife", "member"));
+        Person husband = repository.saveAndFlush(positionedPerson(
+                churchId, familyB, "John", null, "Smith", "husband", "guest"));
+        Person child = repository.saveAndFlush(positionedPerson(
+                churchId, familyA, "Amy", null, "Doe", "child", "member"));
+
+        Page<Person> byFamily = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, familyA, null, null), churchId),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(byFamily.getContent()).extracting(Person::getId)
+                .containsExactlyInAnyOrder(wife.getId(), child.getId());
+
+        Page<Person> byRole = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, FamilyRoleDto.HUSBAND, null), churchId),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(byRole.getContent()).extracting(Person::getId)
+                .containsExactly(husband.getId());
+
+        Page<Person> byStatus = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, null, "member"), churchId),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(byStatus.getContent()).extracting(Person::getId)
+                .containsExactlyInAnyOrder(wife.getId(), child.getId());
+    }
+
+    @Test
+    void searchSortsByLastNameThenFirstNameWithIdTieBreak() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe");
+        createStatus(churchId, "member");
+        Person zoeAdams = repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "Zoe", null, "Adams", "child", "member"));
+        Person amyDoe = repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "Amy", null, "Doe", "child", "member"));
+        Person johnDoe = repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "John", null, "Doe", "husband", "member"));
+
+        Page<Person> page = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, null, null), churchId),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "name.firstName", "id")));
+
+        assertThat(page.getContent()).extracting(Person::getId)
+                .containsExactly(zoeAdams.getId(), amyDoe.getId(), johnDoe.getId());
+    }
+
+    @Test
+    void searchPaginatesResults() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe");
+        createStatus(churchId, "member");
+        repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "Amy", null, "Doe", "child", "member"));
+        repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "John", null, "Doe", "husband", "member"));
+        repository.saveAndFlush(positionedPerson(
+                churchId, familyId, "Zoe", null, "Doe", "child", "member"));
+
+        Page<Person> firstPage = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, null, null), churchId),
+                PageRequest.of(0, 2, Sort.by("name.firstName", "id")));
+
+        assertThat(firstPage.getContent()).extracting(Person::getName)
+                .extracting(PersonName::getFirstName)
+                .containsExactly("Amy", "John");
+        assertThat(firstPage.getTotalElements()).isEqualTo(3);
+        assertThat(firstPage.getTotalPages()).isEqualTo(2);
+        assertThat(firstPage.isLast()).isFalse();
+    }
+
+    @Test
+    void searchReturnsEmptyForUnknownStatusAndCrossChurchFamily() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        createFamily(churchX, "Doe");
+        UUID familyY = createFamily(churchY, "Other");
+        createStatus(churchX, "member");
+        repository.saveAndFlush(person(churchX, createFamily(churchX, "Smith"), "member"));
+
+        Page<Person> unknownStatus = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, null, "missing"), churchX),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(unknownStatus.getContent()).isEmpty();
+
+        Page<Person> crossChurchFamily = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, familyY, null, null), churchX),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(crossChurchFamily.getContent()).isEmpty();
+    }
+
+    @Test
+    void loadedPersonHydratesFamilyAndStatusAssociations() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe");
+        createStatus(churchId, "member");
+        Person saved = repository.saveAndFlush(person(churchId, familyId, "member"));
+        entityManager.clear();
+
+        Person loaded = repository.findById(saved.getId()).orElseThrow();
+
+        assertThat(loaded.getFamily()).isNotNull();
+        assertThat(loaded.getFamily().getName()).isEqualTo("Doe");
+        assertThat(loaded.getMembershipStatus()).isNotNull();
+        assertThat(loaded.getMembershipStatus().getCode()).isEqualTo("member");
+    }
+
+    private Person positionedPerson(
+            UUID churchId,
+            UUID familyId,
+            String firstName,
+            String middleName,
+            String lastName,
+            String familyRole,
+            String statusCode) {
+        Person person = new Person();
+        person.setChurchId(churchId);
+        person.setFamilyId(familyId);
+        person.setName(new PersonName(firstName, middleName, lastName));
+        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
+        return person;
+    }
+
     private LocalDate toLocalDate(Object value) {
         return ((java.sql.Date) value).toLocalDate();
     }
@@ -154,7 +351,7 @@ class PersonRepositoryTest {
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName("Jane", null, "Doe"));
-        person.setFamilyRole("wife");
+        person.setFamilyRole(FamilyRole.WIFE);
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         return person;
     }

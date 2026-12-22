@@ -2,7 +2,9 @@ package org.churchcrm.churchcrmapi.membership.internal;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import jakarta.persistence.EntityManager;
 import org.churchcrm.churchcrmapi.membership.PersonDto;
+import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,13 +21,13 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,6 +45,12 @@ class PersonControllerIntegrationTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private PersonRepository personRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
     @Test
@@ -50,10 +58,10 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        var response = mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        var response = mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyId)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.churchId").value(churchId.toString()))
@@ -85,7 +93,7 @@ class PersonControllerIntegrationTest {
                 response.getResponse().getContentAsString(), PersonDto.class);
 
         assertThat(response.getResponse().getHeader("Location"))
-                .isEqualTo("/people/" + created.id());
+                .isEqualTo("/membership/people/" + created.id());
         assertThat(personCount(churchId)).isEqualTo(1);
         assertThat(socialNetworksJson(created.id()))
                 .contains("\"facebook\"")
@@ -99,16 +107,14 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        var response = mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        var response = mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "name": {"lastName": "Doe"},
-                                  "familyRole": "other",
-                                  "membershipInfo": {"statusCode": "guest"}
-                                }
-                                """))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name.firstName").value(nullValue()))
                 .andExpect(jsonPath("$.name.middleName").value(nullValue()))
@@ -130,9 +136,9 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyId)))
                 .andExpect(status().isUnauthorized());
 
         assertThat(personCount(churchId)).isZero();
@@ -143,10 +149,10 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(JwtTestDsl.jwt().organization(churchId).build())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyId)))
                 .andExpect(status().isCreated());
     }
 
@@ -155,16 +161,14 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID otherChurchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "churchId": "%s",
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """.formatted(otherChurchId);
+        String body = personBody(familyId, """
+                "churchId": "%s",
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "membershipInfo": {"statusCode": "guest"}
+                """.formatted(otherChurchId));
 
-        var response = mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        var response = mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -184,26 +188,24 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "name": {
-                                    "firstName": "  Jane  ",
-                                    "middleName": "   ",
-                                    "lastName": "  Doe  "
-                                  },
-                                  "familyRole": "other",
-                                  "contactInfo": {
-                                    "cellPhone": "   ",
-                                    "homePhone": "",
-                                    "workPhone": " ",
-                                    "email": "   "
-                                  },
-                                  "membershipInfo": {"statusCode": " guest "}
-                                }
-                                """))
+                        .content(personBody(familyId, """
+                                "name": {
+                                  "firstName": "  Jane  ",
+                                  "middleName": "   ",
+                                  "lastName": "  Doe  "
+                                },
+                                "familyRole": "other",
+                                "contactInfo": {
+                                  "cellPhone": "   ",
+                                  "homePhone": "",
+                                  "workPhone": " ",
+                                  "email": "   "
+                                },
+                                "membershipInfo": {"statusCode": " guest "}
+                                """)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name.firstName").value("Jane"))
                 .andExpect(jsonPath("$.name.middleName").value(nullValue()))
@@ -216,14 +218,21 @@ class PersonControllerIntegrationTest {
     }
 
     @Test
-    void createWithMissingFamilyPathIdentifierReturnsNotFound() throws Exception {
+    void createWithMissingFamilyIdReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
 
-        mockMvc.perform(post("/membership/families/people")
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
-                .andExpect(status().isNotFound());
+                        .content("""
+                                {
+                                  "name": {"lastName": "Doe"},
+                                  "familyRole": "other",
+                                  "membershipInfo": {"statusCode": "guest"}
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.familyId").exists());
 
         assertThat(personCount(churchId)).isZero();
     }
@@ -231,11 +240,12 @@ class PersonControllerIntegrationTest {
     @Test
     void createWithNonexistentFamilyReturnsNotFoundAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", UUID.randomUUID())
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyId)))
                 .andExpect(status().isNotFound());
 
         assertThat(personCount(churchId)).isZero();
@@ -248,10 +258,10 @@ class PersonControllerIntegrationTest {
         UUID churchY = UUID.randomUUID();
         UUID familyY = createFamily(churchY, "Secret Family");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyY)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchX))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyY)))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(not(containsString("Secret Family"))));
 
@@ -264,10 +274,10 @@ class PersonControllerIntegrationTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(personBodyWithStatus("unknown_status")))
+                        .content(personBodyWithStatus(familyId, "unknown_status")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['membershipInfo.statusCode']").exists());
 
@@ -278,12 +288,12 @@ class PersonControllerIntegrationTest {
     void createWithInactiveStatusReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        createInactiveStatus(churchId, "inactive_status");
+        createInactiveStatus(churchId, "inactive_status", "Inactive");
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(personBodyWithStatus("inactive_status")))
+                        .content(personBodyWithStatus(familyId, "inactive_status")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['membershipInfo.statusCode']").exists());
 
@@ -294,16 +304,14 @@ class PersonControllerIntegrationTest {
     void createWithFutureDateOfBirthReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "dateOfBirth": "%s",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """.formatted(LocalDate.now().plusDays(1));
+        String body = personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "dateOfBirth": "%s",
+                "membershipInfo": {"statusCode": "guest"}
+                """.formatted(LocalDate.now().plusDays(1)));
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -314,21 +322,54 @@ class PersonControllerIntegrationTest {
     }
 
     @Test
+    void createWithMultipleInvalidFieldsReturnsAllErrorsInOneResponse() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        LocalDate future = LocalDate.now().plusDays(1);
+        String body = personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "dateOfBirth": "%s",
+                "contactInfo": {
+                  "socialNetwork": {"myspace": "jane.doe"}
+                },
+                "membershipInfo": {
+                  "statusCode": "guest",
+                  "baptismDate": "%s"
+                }
+                """.formatted(future, future));
+
+        mockMvc.perform(post("/membership/people")
+                        .with(user(churchId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.dateOfBirth").exists())
+                .andExpect(jsonPath("$.fieldErrors['membershipInfo.baptismDate']").exists())
+                .andExpect(jsonPath("$.fieldErrors['contactInfo.socialNetwork']").exists())
+                .andExpect(jsonPath("$.errors.length()").value(3))
+                .andExpect(jsonPath("$.errors[*].field", containsInAnyOrder(
+                        "dateOfBirth",
+                        "membershipInfo.baptismDate",
+                        "contactInfo.socialNetwork")));
+
+        assertThat(personCount(churchId)).isZero();
+    }
+
+    @Test
     void createWithFutureMembershipDateReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "membershipInfo": {
-                    "statusCode": "guest",
-                    "baptismDate": "%s"
-                  }
+        String body = personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "membershipInfo": {
+                  "statusCode": "guest",
+                  "baptismDate": "%s"
                 }
-                """.formatted(LocalDate.now().plusDays(1));
+                """.formatted(LocalDate.now().plusDays(1)));
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -342,18 +383,15 @@ class PersonControllerIntegrationTest {
     void createWithBlankLastNameReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "   "},
-                  "familyRole": "other",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "   "},
+                                "familyRole": "other",
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['name.lastName']").exists());
 
@@ -364,18 +402,15 @@ class PersonControllerIntegrationTest {
     void createWithInvalidFamilyRoleReturnsBadRequestFieldError() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "Husband",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "Husband",
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.familyRole").exists());
 
@@ -386,19 +421,16 @@ class PersonControllerIntegrationTest {
     void createWithInvalidEmailReturnsBadRequestFieldError() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "contactInfo": {"email": "not-an-email"},
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "contactInfo": {"email": "not-an-email"},
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['contactInfo.email']").exists());
 
@@ -409,19 +441,16 @@ class PersonControllerIntegrationTest {
     void createWithInvalidPhoneReturnsBadRequestFieldError() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "contactInfo": {"cellPhone": "12"},
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "contactInfo": {"cellPhone": "12"},
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['contactInfo.cellPhone']").exists());
 
@@ -432,19 +461,16 @@ class PersonControllerIntegrationTest {
     void createWithUnknownSocialNetworkReturnsBadRequestFieldErrorAndPersistsNothing() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "contactInfo": {"socialNetwork": {"myspace": "jane.doe"}},
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "contactInfo": {"socialNetwork": {"myspace": "jane.doe"}},
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['contactInfo.socialNetwork']").exists());
 
@@ -455,19 +481,16 @@ class PersonControllerIntegrationTest {
     void createWithBlankSocialNetworkHandleReturnsBadRequestFieldError() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "contactInfo": {"socialNetwork": {"facebook": "   "}},
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "contactInfo": {"socialNetwork": {"facebook": "   "}},
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors['contactInfo.socialNetwork']").exists());
 
@@ -478,19 +501,16 @@ class PersonControllerIntegrationTest {
     void createWithMalformedDateReturnsBadRequestFieldError() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "dateOfBirth": "12/04/1985",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(personBody(familyId, """
+                                "name": {"lastName": "Doe"},
+                                "familyRole": "other",
+                                "dateOfBirth": "12/04/1985",
+                                "membershipInfo": {"statusCode": "guest"}
+                                """)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.dateOfBirth").exists());
 
@@ -501,16 +521,14 @@ class PersonControllerIntegrationTest {
     void createWithEmptySocialNetworkPersistsNoRows() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "contactInfo": {"email": "jane.doe@example.com", "socialNetwork": {}},
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
+        String body = personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "contactInfo": {"email": "jane.doe@example.com", "socialNetwork": {}},
+                "membershipInfo": {"statusCode": "guest"}
+                """);
 
-        var response = mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        var response = mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -526,15 +544,13 @@ class PersonControllerIntegrationTest {
     void createDoesNotCreateAFamilyFromTheLastName() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        String body = """
-                {
-                  "name": {"lastName": "Completely Different"},
-                  "familyRole": "other",
-                  "membershipInfo": {"statusCode": "guest"}
-                }
-                """;
+        String body = personBody(familyId, """
+                "name": {"lastName": "Completely Different"},
+                "familyRole": "other",
+                "membershipInfo": {"statusCode": "guest"}
+                """);
 
-        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -544,13 +560,90 @@ class PersonControllerIntegrationTest {
     }
 
     @Test
-    void personReadRouteReturnsNotFoundNotForbiddenAndDoesNotExposeData() throws Exception {
+    void oldNestedPersonCreationRouteIsGone() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+
+        mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+                        .with(user(churchId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fullPersonBody(familyId)))
+                .andExpect(status().isNotFound());
+
+        assertThat(personCount(churchId)).isZero();
+    }
+
+    @Test
+    void oldPersonReadRouteIsGone() throws Exception {
+        mockMvc.perform(get("/people/" + UUID.randomUUID())
+                        .with(user(UUID.randomUUID())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getReturnsPersonWithResolvedFamilyNameAndStatusLabel() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        UUID personId = createPerson(churchId, familyId);
+
+        mockMvc.perform(get("/membership/people/" + personId)
+                        .with(user(churchId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(personId.toString()))
+                .andExpect(jsonPath("$.churchId").value(churchId.toString()))
+                .andExpect(jsonPath("$.familyId").value(familyId.toString()))
+                .andExpect(jsonPath("$.familyName").value("Doe Family"))
+                .andExpect(jsonPath("$.name.firstName").value("Jane"))
+                .andExpect(jsonPath("$.name.lastName").value("Doe"))
+                .andExpect(jsonPath("$.membershipInfo.statusCode").value("guest"))
+                .andExpect(jsonPath("$.membershipInfo.statusLabel").value("Guest"))
+                .andExpect(jsonPath("$.contactInfo.socialNetwork.facebook").value("jane.doe"))
+                .andExpect(jsonPath("$.createdBy").value("user"))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty());
+    }
+
+    @Test
+    void getResolvesInactiveStatusLabels() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        createInactiveStatus(churchId, "retired", "Retired");
+        Person person = new Person();
+        person.setChurchId(churchId);
+        person.setFamilyId(familyId);
+        person.setName(new PersonName("Jane", null, "Doe"));
+        person.setFamilyRole(FamilyRole.OTHER);
+        person.setMembershipInfo(new PersonMembershipInfo("retired", null, null, null));
+        UUID personId = personRepository.saveAndFlush(person).getId();
+        entityManager.clear();
+
+        mockMvc.perform(get("/membership/people/" + personId)
+                        .with(user(churchId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.membershipInfo.statusCode").value("retired"))
+                .andExpect(jsonPath("$.membershipInfo.statusLabel").value("Retired"));
+    }
+
+    @Test
+    void getWithoutJwtReturnsUnauthorized() throws Exception {
+        mockMvc.perform(get("/membership/people/" + UUID.randomUUID()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void getReturnsNotFoundForMissingPerson() throws Exception {
+        mockMvc.perform(get("/membership/people/" + UUID.randomUUID())
+                        .with(user(UUID.randomUUID())))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void getReturnsNotFoundForCrossChurchPersonWithoutDisclosure() throws Exception {
         UUID churchX = UUID.randomUUID();
         UUID churchY = UUID.randomUUID();
         UUID familyId = createFamily(churchX, "Doe Family");
         UUID personId = createPerson(churchX, familyId);
 
-        mockMvc.perform(get("/people/" + personId)
+        mockMvc.perform(get("/membership/people/" + personId)
                         .with(user(churchY)))
                 .andExpect(status().isNotFound())
                 .andExpect(content().string(not(containsString("Doe"))));
@@ -570,20 +663,20 @@ class PersonControllerIntegrationTest {
         return familyId;
     }
 
-    private void createInactiveStatus(UUID churchId, String code) {
+    private void createInactiveStatus(UUID churchId, String code, String label) {
         jdbcTemplate.update("""
                 INSERT INTO membership.membership_statuses
                     (id, church_id, code, label, sort_order, is_default, active,
                      created_at, updated_at)
-                VALUES (?, ?, ?, 'Inactive', 0, false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, UUID.randomUUID(), churchId, code);
+                VALUES (?, ?, ?, ?, 0, false, false, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, UUID.randomUUID(), churchId, code, label);
     }
 
     private UUID createPerson(UUID churchId, UUID familyId) throws Exception {
-        var response = mockMvc.perform(post("/membership/families/{familyId}/people", familyId)
+        var response = mockMvc.perform(post("/membership/people")
                         .with(user(churchId))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fullPersonBody()))
+                        .content(fullPersonBody(familyId)))
                 .andExpect(status().isCreated())
                 .andReturn();
 
@@ -591,44 +684,49 @@ class PersonControllerIntegrationTest {
                 response.getResponse().getContentAsString(), PersonDto.class).id();
     }
 
-    private String fullPersonBody() {
+    private String personBody(UUID familyId, String fields) {
         return """
                 {
-                  "name": {
-                    "firstName": "Jane",
-                    "middleName": "Ann",
-                    "lastName": "Doe"
-                  },
-                  "familyRole": "wife",
-                  "dateOfBirth": "1985-04-12",
-                  "contactInfo": {
-                    "cellPhone": "+1 555 0100",
-                    "homePhone": "+1 555 0101",
-                    "workPhone": "+1 555 0102",
-                    "email": "jane.doe@example.com",
-                    "socialNetwork": {
-                      "facebook": "jane.doe",
-                      "instagram": "janedoe"
-                    }
-                  },
-                  "membershipInfo": {
-                    "statusCode": "guest",
-                    "baptismDate": "2000-01-01",
-                    "membershipDate": "2010-06-20",
-                    "friendDate": "2019-01-01"
-                  }
+                  "familyId": "%s",
+                  %s
                 }
-                """;
+                """.formatted(familyId, fields);
     }
 
-    private String personBodyWithStatus(String statusCode) {
-        return """
-                {
-                  "name": {"lastName": "Doe"},
-                  "familyRole": "other",
-                  "membershipInfo": {"statusCode": "%s"}
+    private String fullPersonBody(UUID familyId) {
+        return personBody(familyId, """
+                "name": {
+                  "firstName": "Jane",
+                  "middleName": "Ann",
+                  "lastName": "Doe"
+                },
+                "familyRole": "wife",
+                "dateOfBirth": "1985-04-12",
+                "contactInfo": {
+                  "cellPhone": "+1 555 0100",
+                  "homePhone": "+1 555 0101",
+                  "workPhone": "+1 555 0102",
+                  "email": "jane.doe@example.com",
+                  "socialNetwork": {
+                    "facebook": "jane.doe",
+                    "instagram": "janedoe"
+                  }
+                },
+                "membershipInfo": {
+                  "statusCode": "guest",
+                  "baptismDate": "2000-01-01",
+                  "membershipDate": "2010-06-20",
+                  "friendDate": "2019-01-01"
                 }
-                """.formatted(statusCode);
+                """);
+    }
+
+    private String personBodyWithStatus(UUID familyId, String statusCode) {
+        return personBody(familyId, """
+                "name": {"lastName": "Doe"},
+                "familyRole": "other",
+                "membershipInfo": {"statusCode": "%s"}
+                """.formatted(statusCode));
     }
 
     private long personCount(UUID churchId) {

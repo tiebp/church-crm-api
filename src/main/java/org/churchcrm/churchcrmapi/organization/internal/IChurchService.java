@@ -2,9 +2,10 @@ package org.churchcrm.churchcrmapi.organization.internal;
 
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
 import org.churchcrm.churchcrmapi.organization.ChurchDto;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
+import org.churchcrm.churchcrmapi.organization.internal.errors.ChurchHostnameAlreadyExistsException;
+import org.churchcrm.churchcrmapi.organization.internal.errors.ChurchNotFoundException;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,7 @@ class ChurchService implements IChurchService {
     public ChurchDto createChurch(CreateChurchDto dto) {
         // Check hostname uniqueness
         if (repository.existsByHostName(dto.hostName())) {
-            throw new ConflictException("Church with this hostname already exists", "hostname", dto.hostName());
+            throw new ChurchHostnameAlreadyExistsException(dto.hostName());
         }
 
         var church = Church.create(dto, churchMapper);

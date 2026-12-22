@@ -2,12 +2,9 @@ package org.churchcrm.churchcrmapi.crosscutting.web.internal;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import lombok.extern.slf4j.Slf4j;
+import org.churchcrm.churchcrmapi.crosscutting.web.*;
 import tools.jackson.core.JacksonException;
 import org.churchcrm.churchcrmapi.crosscutting.security.UnauthorizedException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ForbiddenException;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -24,7 +21,10 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 
 import java.net.URI;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
@@ -76,6 +76,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         // Add field-level errors if present
         if (ex.hasFieldErrors()) {
             problemDetail.setProperty("fieldErrors", ex.getFieldErrors());
+        }
+        if (ex.getErrors().size() > 1) {
+            problemDetail.setProperty("errors", ex.getErrors());
         }
         
         return problemDetail;
@@ -177,6 +180,27 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return problemDetail;
     }
 
+    @ExceptionHandler(InvalidSortException.class)
+    public ProblemDetail handleInvalidSortException(InvalidSortException ex, WebRequest request) {
+        ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST,
+                ex.getMessage()
+        );
+
+        problemDetail.setTitle("Invalid Sort Parameter");
+        problemDetail.setType(URI.create("about:blank"));
+
+        String path = request.getDescription(false).replace("uri=", "");
+        problemDetail.setInstance(URI.create(path));
+        problemDetail.setProperty("timestamp", Instant.now());
+
+        if (ex.getAllowedFields() != null && !ex.getAllowedFields().isEmpty()) {
+            problemDetail.setProperty("allowedFields", ex.getAllowedFields());
+        }
+
+        return problemDetail;
+    }
+
     // ========================================================================
     // Spring Framework Exception Handlers
     // ========================================================================
@@ -195,13 +219,15 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.debug("Validation failed: {} errors", ex.getBindingResult().getErrorCount());
         
         // Extract field errors
-        Map<String, String> fieldErrors = new HashMap<>();
+        Map<String, String> fieldErrors = new LinkedHashMap<>();
+        List<ValidationError> errors = new ArrayList<>();
         ex.getBindingResult().getAllErrors().forEach(error -> {
-            if (error instanceof FieldError fieldError) {
-                fieldErrors.put(fieldError.getField(), fieldError.getDefaultMessage());
-            } else {
-                fieldErrors.put(error.getObjectName(), error.getDefaultMessage());
-            }
+            String field = error instanceof FieldError fieldError
+                    ? fieldError.getField()
+                    : error.getObjectName();
+            String message = error.getDefaultMessage();
+            errors.add(new ValidationError(field, message));
+            fieldErrors.putIfAbsent(field, message);
         });
         
         ProblemDetail problemDetail = ProblemDetail.forStatusAndDetail(
@@ -212,6 +238,9 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problemDetail.setType(URI.create("about:blank"));
         problemDetail.setProperty("timestamp", Instant.now());
         problemDetail.setProperty("fieldErrors", fieldErrors);
+        if (errors.size() > 1) {
+            problemDetail.setProperty("errors", errors);
+        }
         
         return ResponseEntity.badRequest().body(problemDetail);
     }

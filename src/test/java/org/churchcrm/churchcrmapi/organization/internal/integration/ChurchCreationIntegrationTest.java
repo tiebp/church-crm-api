@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.organization.internal;
+package org.churchcrm.churchcrmapi.organization.internal.integration;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.datafaker.Faker;

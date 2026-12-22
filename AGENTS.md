@@ -3,8 +3,8 @@
 
 **Purpose**: This file helps AI agents generate code that follows the Church CRM architectural patterns and rules.
 
-**Last Updated**: 2026-01-09  
-**Version**: 1.0
+**Last Updated**: 2026-12-22
+**Version**: 1.6
 
 ---
 
@@ -43,7 +43,7 @@ serena_create_text_file "src/main/java/.../Product.java" "entity_template_conten
 
 # Compile and test
 serena_execute_shell_command "./mvnw clean compile"
-serena_execute_shell_command "./mvnw test -Dtest=ArchitectureTest"
+serena_execute_shell_command "./mvnw test -Dtest=ArchitectureTest,ChurchCrmApiApplicationTests"
 ```
 
 ---
@@ -52,10 +52,13 @@ serena_execute_shell_command "./mvnw test -Dtest=ArchitectureTest"
 
 When generating code for this project, **always**:
 1. Read this file first to understand patterns
-2. **Use Serena MCP tools ONLY** - all file operations must use Serena tools
-3. Follow the templates provided
-4. Run ArchUnit tests after generating code
-5. Ensure all 8 ArchUnit rules pass
+2. Read `docs/adr/README.md` and the relevant ADR(s) for the change
+3. Load `.agents/skills/church-crm-backend/SKILL.md` for project-specific
+   backend conventions and overrides of pinned upstream skills
+4. **Use Serena MCP tools ONLY** - all file operations must use Serena tools
+5. Follow the templates provided
+6. Run ArchUnit tests after generating code
+7. Ensure all 8 ArchUnit rules and `ApplicationModules.verify()` pass
 
 ---
 
@@ -70,9 +73,38 @@ Before generating any code, verify:
 - [ ] Controller methods return `ResponseEntity<T>`
 - [ ] `@OrganizationId` parameters use `UUID` type
 - [ ] DTOs are immutable `record` types
+- [ ] Write DTOs (`Post*`/`Patch*`) are separate from read DTOs; read models
+      are query-shaped (ADR-0018)
+- [ ] Paged search/list endpoints follow ADR-0019 (`PageResponse`, filter
+      record, `SortResolver` whitelist, default `audit.updatedAt,asc`)
+- [ ] Database constraint violations mapped via typed
+      `ConstraintViolationResolver` + `ConflictSafeSave` (ADR-0020)
+- [ ] Service-layer errors use typed exception subclasses with encapsulated
+      messages/metadata; no raw base exception constructors with inline
+      strings (ADR-0021)
+- [ ] Service-level validation uses ordered pure `ValidationRule<WriteDto>`
+      components in `.validators` and
+      `ValidationRuleResolver.validateAggregated(...)` before
+      side effects/lookups; field-level 400 errors aggregate (ADR-0023)
+- [ ] Internal types use responsibility subpackages: exceptions in `.errors`,
+      sort/constraint resolvers in `.resolvers`, validation components in
+      `.validators`; core lifecycle types stay at the capability root
+      (ADR-0022)
 - [ ] Exceptions extend base exception types
 - [ ] MapStruct mapper for entity ↔ DTO conversion
 - [ ] OpenAPI annotations on endpoints
+
+---
+
+## 🧭 Project-Owned Backend Skill
+
+Before generating code, read
+[`.agents/skills/church-crm-backend/SKILL.md`](.agents/skills/church-crm-backend/SKILL.md).
+It records project-specific conventions and overrides conflicting generic
+guidance from pinned upstream skills (`java-springboot`, `jpa-patterns`,
+`modular-monolith`, `java-junit`). Precedence is: current code precedent >
+ADRs in `docs/adr/` > project skill > pinned generic skills. Do not edit
+skills listed in `skills-lock.json`.
 
 ---
 
@@ -145,8 +177,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * DTO for {Entity}.
- * Immutable record type for API responses.
+ * Detail DTO for {Entity}.
+ * Immutable record type for single-resource API responses.
  */
 public record {Entity}Dto(
     UUID id,
@@ -159,11 +191,29 @@ public record {Entity}Dto(
 ) {}
 
 /**
+ * Query-shaped list read model.
+ * Omit audit fields, collections, and heavy or sensitive fields.
+ */
+public record {Entity}SummaryDto(
+    UUID id,
+    String name
+) {}
+
+/**
+ * Search/list filter bound from query parameters.
+ * Null or blank optional values mean "no filter".
+ */
+public record {Entity}SearchFilter(
+    @Schema(description = "Optional case-insensitive name fragment")
+    String name
+) {}
+
+/**
  * DTO for creating {Entity}.
  * No id or audit fields (server-generated).
  * Address fields are optional - provide null for no address.
  */
-public record Create{Entity}Dto(
+public record Post{Entity}Dto(
     @NotBlank String name,
     // ... other required fields
     AddressDto address  // Optional - null allowed
@@ -173,7 +223,7 @@ public record Create{Entity}Dto(
  * DTO for updating {Entity}.
  * Optional fields as needed.
  */
-public record Update{Entity}Dto(
+public record Patch{Entity}Dto(
     String name
     // ... updatable fields only
 ) {}
@@ -181,8 +231,10 @@ public record Update{Entity}Dto(
 
 **Key Rules**:
 - ✅ Immutable `record` types
-- ✅ Include audit fields in response DTOs
-- ✅ No id/audit fields in Create DTOs
+- ✅ Include audit fields in detail response DTOs; omit them from list read models
+- ✅ Write DTOs (`Post*`/`Patch*`) are separate from read DTOs/read models
+  (ADR-0018)
+- ✅ No id/audit fields in Post/Patch DTOs
 - ✅ Address fields are optional - provide null for no address
 - ✅ Use @NotBlank, @Size, @Email for validation
 - ✅ Package: root module package (public API)
@@ -195,7 +247,7 @@ public record Update{Entity}Dto(
 package org.churchcrm.churchcrmapi.{module}.internal;
 
 import org.churchcrm.churchcrmapi.{module}.{Entity}Dto;
-import org.churchcrm.churchcrmapi.{module}.Create{Entity}Dto;
+import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 
@@ -212,18 +264,25 @@ public interface {Entity}Mapper {
     {Entity}Dto toDto({Entity} entity);
 
     /**
-     * Converts Create DTO to entity.
+     * Converts entity to the list read model.
+     * Omit audit fields, collections, and heavy fields.
+     */
+    {Entity}SummaryDto toSummary({Entity} entity);
+
+    /**
+     * Converts Post DTO to entity.
      * Ignores id and audit (auto-generated).
      */
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "audit", ignore = true)
-    {Entity} toEntity(Create{Entity}Dto dto);
+    {Entity} toEntity(Post{Entity}Dto dto);
 }
 ```
 
 **Key Rules**:
 - ✅ `componentModel = "spring"` for dependency injection
 - ✅ Ignore `id` and `audit` in create mappings
+- ✅ Keep list mappings query-shaped; do not map heavy collections
 - ✅ Package: `{module}.internal` (not public API)
 
 ---
@@ -234,6 +293,7 @@ public interface {Entity}Mapper {
 package org.churchcrm.churchcrmapi.{module}.internal;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -245,7 +305,8 @@ import java.util.UUID;
  * Internal to the module.
  */
 @Repository
-interface {Entity}Repository extends JpaRepository<{Entity}, UUID> {
+public interface {Entity}Repository
+        extends JpaRepository<{Entity}, UUID>, JpaSpecificationExecutor<{Entity}> {
 
     // Query methods follow Spring Data JPA naming conventions
     Optional<{Entity}> findByName(String name);
@@ -257,10 +318,14 @@ interface {Entity}Repository extends JpaRepository<{Entity}, UUID> {
 ```
 
 **Key Rules**:
-- ✅ Package-private (`interface` without `public`)
-- ✅ Extends `JpaRepository<Entity, UUID>`
+- ✅ Extends `JpaRepository<Entity, UUID>` and `JpaSpecificationExecutor<Entity>`
+- ✅ Public inside `{module}.internal` is allowed for sibling internal
+  subpackages/Spring/tests; cross-module access is blocked by Spring Modulith
+  (`ApplicationModules.verify()`, ADR-0002)
 - ✅ Package: `{module}.internal`
-- ✅ Use Spring Data JPA query methods
+- ✅ Use Spring Data JPA query methods; add `@EntityGraph` on paged
+  `findAll(Specification, Pageable)` overrides when rows need to-one
+  associations (ADR-0019)
 
 **File Creation**:
 Use `serena_create_text_file` with the template content, replacing placeholders with actual names.
@@ -275,9 +340,7 @@ package org.churchcrm.churchcrmapi.{module}.internal;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.churchcrm.churchcrmapi.{module}.{Entity}Dto;
-import org.churchcrm.churchcrmapi.{module}.Create{Entity}Dto;
-import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
-import org.churchcrm.churchcrmapi.crosscutting.web.ConflictException;
+import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -291,7 +354,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 @Slf4j
 @Transactional(readOnly = true)
-class {Entity}Service {
+public class {Entity}Service {
 
     private final {Entity}Repository repository;
     private final {Entity}Mapper mapper;
@@ -302,11 +365,11 @@ class {Entity}Service {
      */
     public {Entity}Dto getById(UUID id, UUID organizationId) {
         {Entity} entity = repository.findById(id)
-            .orElseThrow(() -> new NotFoundException("{Entity}", id));
+            .orElseThrow(() -> new {Entity}NotFoundException(id));
         
         // Security: verify organization match
         if (!entity.getOrganizationId().equals(organizationId)) {
-            throw new NotFoundException("{Entity}", id);  // 404, not 403
+            throw new {Entity}NotFoundException(id);  // 404, not 403
         }
         
         return mapper.toDto(entity);
@@ -316,14 +379,10 @@ class {Entity}Service {
      * Create new entity.
      */
     @Transactional
-    public {Entity}Dto create(Create{Entity}Dto dto, UUID organizationId) {
+    public {Entity}Dto create(Post{Entity}Dto dto, UUID organizationId) {
         // Validation - check uniqueness constraints
         if (repository.existsByName(dto.name())) {
-            throw new ConflictException(
-                "Entity with this name already exists",
-                "name",
-                dto.name()
-            );
+            throw new {Entity}NameAlreadyExistsException(dto.name());
         }
 
         // Create entity
@@ -343,11 +402,11 @@ class {Entity}Service {
     @Transactional
     public void delete(UUID id, UUID organizationId) {
         {Entity} entity = repository.findById(id)
-            .orElseThrow(() -> new NotFoundException("{Entity}", id));
+            .orElseThrow(() -> new {Entity}NotFoundException(id));
         
         // Security check
         if (!entity.getOrganizationId().equals(organizationId)) {
-            throw new NotFoundException("{Entity}", id);
+            throw new {Entity}NotFoundException(id);
         }
         
         repository.delete(entity);
@@ -357,12 +416,28 @@ class {Entity}Service {
 ```
 
 **Key Rules**:
-- ✅ Package-private (no `public`)
+- ✅ Visibility inside `{module}.internal` is not the module boundary; public or
+  package-private is acceptable (ADR-0002). Cross-module access is blocked by
+  Spring Modulith.
 - ✅ `@Transactional(readOnly = true)` by default
 - ✅ `@Transactional` on write methods
 - ✅ Always check `organizationId` for security
-- ✅ Throw `NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
+- ✅ Throw `{Entity}NotFoundException` (404) for unauthorized, not `ForbiddenException` (403)
+- ✅ Use typed exception classes in the owning capability's `.errors`
+  subpackage for all domain errors; do not throw base exceptions with inline
+  strings (ADRs 0021-0022)
+- ✅ Service-level validation uses ordered pure `ValidationRule<WriteDto>`
+  components injected as `List<ValidationRule<WriteDto>>` and evaluated with
+  `ValidationRuleResolver.validateAggregated(dto, rules)` before
+  side effects/lookups; use `validateFailFast(dto, rules)` when only the first
+  failure should be returned. Aggregated mode collects field-level
+  `ValidationException` failures and throws fieldless validation exceptions
+  immediately (ADR-0023)
 - ✅ Check uniqueness constraints before saving (hostname, name, etc.)
+- ✅ Save with `ConflictSafeSave.saveAndFlush(...)` and typed
+  `ConstraintViolationResolver<WriteDto>` components in `.resolvers` for
+  flush-time constraint conflicts; use a typed fallback exception and never
+  parse SQL messages in services (ADRs 0020, 0022)
 - ✅ Log important operations
 - ✅ Package: `{module}.internal`
 
@@ -383,7 +458,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.churchcrm.churchcrmapi.crosscutting.web.OrganizationId;
 import org.churchcrm.churchcrmapi.{module}.{Entity}Dto;
-import org.churchcrm.churchcrmapi.{module}.Create{Entity}Dto;
+import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -470,7 +545,7 @@ public class {Entity}Controller {
         )
     })
     public ResponseEntity<{Entity}Dto> create(
-            @RequestBody @Valid Create{Entity}Dto dto,
+            @RequestBody @Valid Post{Entity}Dto dto,
             @OrganizationId UUID organizationId) {
         
         {Entity}Dto created = service.create(dto, organizationId);
@@ -529,10 +604,152 @@ public class {Entity}Controller {
 
 ---
 
+### Template 6b: Paged search endpoint (ADR-0019)
+
+Reference implementations: `FamilyService.search`, `PersonService.search`,
+`FamilySortResolver`, `PersonSortResolver`, and the membership search
+integration tests. See also
+`.agents/skills/church-crm-backend/SKILL.md`.
+
+```java
+// 1. Public filter record in {module}/
+public record {Entity}SearchFilter(
+    @Schema(description = "Optional case-insensitive name fragment")
+    String name
+) {}
+
+// 2. Internal sort whitelist in {module}.internal[.{capability}].resolvers
+@Component
+public class {Entity}SortResolver implements SortResolver {
+    private static final Map<String, Function<Sort.Direction, Sort>> SORT_FIELDS = Map.of(
+        "name", direction -> Sort.by(new Sort.Order(direction, "name")),
+        "updatedAt", direction -> Sort.by(new Sort.Order(direction, "audit.updatedAt"))
+    );
+
+    @Override
+    public Map<String, Function<Sort.Direction, Sort>> sortFields() {
+        return SORT_FIELDS;
+    }
+}
+
+// 3. Service method
+public PageResponse<{Entity}SummaryDto> search(
+        {Entity}SearchFilter filter,
+        Pageable pageable,
+        UUID organizationId) {
+    pageable = PageableSortResolver.resolve(pageable, sortResolver);
+
+    Page<{Entity}> page = repository.findAll(
+            mapper.toSpecification(filter, organizationId),
+            pageable);
+
+    return PageResponse.from(page.map(mapper::toSummary));
+}
+
+// 4. Controller endpoint
+@GetMapping
+@PaginationQueryParams
+public ResponseEntity<PageResponse<{Entity}SummaryDto>> search(
+        @ParameterObject @ModelAttribute {Entity}SearchFilter filter,
+        @Parameter(hidden = true) Pageable pageable,
+        @OrganizationId UUID organizationId) {
+    return ResponseEntity.ok(service.search(filter, pageable, organizationId));
+}
+```
+
+**Key Rules**:
+- ✅ Request `page`/`pageSize` are one-based (normalized by
+  `application.yml`, default 20, max 100); `PageResponse.page` is zero-based.
+- ✅ Sort is whitelisted through a `SortResolver` in the capability's
+  `.resolvers` subpackage (ADR-0022) and resolved with
+  `PageableSortResolver.resolve`; defaults and ties use
+  `audit.updatedAt,asc` (no UUID tie-breaker).
+- ✅ Unsupported `sort` throws `InvalidSortException` → 400 with
+  `allowedFields`.
+- ✅ Cross-church or unknown filters return an empty page with zero totals,
+  never 404/400.
+- ✅ List read models are query-shaped; omit audit fields and heavy
+  collections. Add `@EntityGraph` for to-one associations and assert constant
+  statement counts with Hibernate statistics.
+- ✅ Document `@PaginationQueryParams`, `sort` allowed values, and 400
+  responses in OpenAPI.
+
+---
+
+### Template 6c: Creating a Validation Rule (ADR-0023)
+
+```java
+package org.churchcrm.churchcrmapi.{module}.internal[.{capability}].validators;
+
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
+import org.churchcrm.churchcrmapi.crosscutting.web.ValidationRule;
+import org.churchcrm.churchcrmapi.{module}.Post{Entity}Dto;
+import org.churchcrm.churchcrmapi.{module}.internal[.{capability}].errors.Invalid{Field}Exception;
+import org.springframework.core.annotation.Order;
+import org.springframework.stereotype.Component;
+
+import java.util.Optional;
+
+/**
+ * Service-level validation for {field}. Pure: reads DTO fields only.
+ */
+@Component
+@Order(100)
+public class {Field}Rule implements ValidationRule<Post{Entity}Dto> {
+
+    @Override
+    public Optional<? extends ValidationException> validate(Post{Entity}Dto target) {
+        if (/* invalid input */) {
+            return Optional.of(new Invalid{Field}Exception());
+        }
+        return Optional.empty();
+    }
+}
+```
+
+```java
+// In the owning service
+private final List<ValidationRule<Post{Entity}Dto>> validationRules;
+
+@Transactional
+public {Entity}Dto create(Post{Entity}Dto dto, UUID organizationId) {
+    ValidationRuleResolver.validateAggregated(dto, validationRules);
+    // side effects, lookups, and persistence follow only for valid input
+    return /* created DTO */;
+}
+```
+
+**Key Rules**:
+- ✅ Rule contract returns `Optional<? extends ValidationException>`; return
+  one typed exception from the capability's `.errors` subpackage or
+  `Optional.empty()` (ADR-0021, ADR-0023)
+- ✅ Package: `{module}.internal[.{capability}].validators` (ADR-0022)
+- ✅ Keep rules pure: read DTO fields only; no repositories, services,
+  transactions, mutations, or payload logging
+- ✅ Order explicitly with class-level `@Order` (for example 0, 100, 200);
+  rule order determines aggregate error order and preserves API precedence
+- ✅ Services inject `List<ValidationRule<WriteDto>>` and call
+  `ValidationRuleResolver.validateAggregated(dto, rules)` before seeding,
+  lookups, side effects, or persistence when all independent field errors
+  should be returned; use `validateFailFast(dto, rules)` when only the first
+  failure should be returned. Aggregated mode collects field-level
+  `ValidationException` failures and rethrows a single failure unchanged
+- ✅ Multi-error 400 responses retain `fieldErrors` and add an ordered
+  `errors` array of `{field, message}` entries (ADR-0013, ADR-0023)
+- ✅ Fieldless validation exceptions fail fast in aggregated mode; unexpected
+  runtime exceptions thrown by a rule propagate immediately
+- ✅ Keep Bean Validation annotations on write DTOs for request-shape checks
+- ✅ Reference implementation: `PersonService` and
+  `membership.internal.people.validators.*Rule`
+
+---
+
 ### Template 7: Creating an Exception
 
 ```java
-package org.churchcrm.churchcrmapi.crosscutting.web;
+package org.churchcrm.churchcrmapi.{module}.internal[.{capability}].errors;
+
+import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 
 import java.util.UUID;
 
@@ -545,10 +762,6 @@ public class {Entity}NotFoundException extends NotFoundException {
     public {Entity}NotFoundException(UUID id) {
         super("{Entity}", id);
     }
-    
-    public {Entity}NotFoundException(String message) {
-        super(message);
-    }
 }
 ```
 
@@ -560,8 +773,16 @@ public class {Entity}NotFoundException extends NotFoundException {
 - `UnauthorizedException` → 401 Unauthorized
 
 **Key Rules**:
-- ✅ Extend appropriate base exception
-- ✅ Package: `org.churchcrm.churchcrmapi.crosscutting.web`
+- ✅ Extend appropriate base exception directly
+- ✅ Encapsulate fixed message/field/conflict metadata in constructors; pass
+  dynamic values as constructor arguments (ADR-0021)
+- ✅ Throw typed exception classes from services/resolvers/fallbacks, not raw
+  base exceptions with inline strings (ADR-0021)
+- ✅ Package: owner's `{module}.internal[.{capability}].errors` subpackage
+  (ADR-0022; implementation type, not module public API unless cross-module use
+  requires promotion)
+- ✅ Omit `{capability}` when the module has no capability split (for example
+  `organization.internal.errors`, `identity.internal.errors`)
 - ✅ GlobalExceptionHandler automatically handles all base types
 
 ---
@@ -592,12 +813,12 @@ public record {Entity}{Action}(
 **Publishing Events**:
 ```java
 @Service
-class {Entity}Service {
+public class {Entity}Service {
     private final ApplicationEventPublisher events;
     private final {Entity}Mapper mapper;
 
     @Transactional
-    public void create(Create{Entity}Dto dto) {
+    public void create(Post{Entity}Dto dto) {
         {Entity} entity = repository.save(entity);
 
         // Publish event using MapStruct mapper
@@ -637,11 +858,11 @@ class SomeOtherService {
 ```java
 public {Entity}Dto getById(UUID id, UUID organizationId) {
     {Entity} entity = repository.findById(id)
-        .orElseThrow(() -> new NotFoundException("{Entity}", id));
+        .orElseThrow(() -> new {Entity}NotFoundException(id));
     
     // ⚠️ SECURITY CHECK - REQUIRED
     if (!entity.getOrganizationId().equals(organizationId)) {
-        throw new NotFoundException("{Entity}", id);  // 404, not 403!
+        throw new {Entity}NotFoundException(id);  // 404, not 403!
     }
     
     return mapper.toDto(entity);
@@ -654,7 +875,7 @@ public {Entity}Dto getById(UUID id, UUID organizationId) {
 
 ```java
 // ✅ CORRECT - Hides existence
-throw new NotFoundException("{Entity}", id);  // 404
+throw new {Entity}NotFoundException(id);  // 404
 
 // ❌ WRONG - Reveals existence
 throw new ForbiddenException("Access denied");  // 403
@@ -681,27 +902,67 @@ public ResponseEntity<Dto> get(...) { }
 
 ```
 {module}/
-├── {Entity}.java                    # Entity (internal)
-├── {Entity}Dto.java                 # DTO (public API)
-├── Create{Entity}Dto.java           # Create DTO (public API)
+├── {Entity}Dto.java                 # Detail read DTO (public API)
+├── {Entity}SummaryDto.java          # List read model (public API, query-shaped)
+├── {Entity}SearchFilter.java        # Search filter record (public API)
+├── Post{Entity}Dto.java             # Create DTO (public API)
+├── Patch{Entity}Dto.java            # Update DTO (public API, when needed)
 ├── {Entity}Created.java             # Event (public API)
 └── internal/
-    ├── {Entity}Repository.java      # Repository (internal)
-    ├── {Entity}Service.java         # Service (internal)
-    ├── {Entity}Controller.java      # Controller (internal)
-    └── {Entity}Mapper.java          # Mapper (internal)
+    └── {capability}/                # Omit when module has no capability split
+        ├── {Entity}.java            # Entity (capability root)
+        ├── {Entity}Repository.java  # Repository
+        ├── {Entity}Mapper.java      # Mapper
+        ├── {Entity}Service.java     # Service
+        ├── {Entity}Controller.java  # Controller
+        ├── {Entity}Specification.java # Specification
+        ├── errors/
+        │   ├── {Entity}NotFoundException.java
+        │   ├── {Entity}NameAlreadyExistsException.java
+        │   └── {Entity}ConflictException.java
+        ├── resolvers/
+        │   ├── {Entity}SortResolver.java
+        │   └── {Entity}NameConflictResolver.java
+        ├── validators/              # When Bean Validation or service rules exist
+        │   ├── Valid{Field}.java
+        │   ├── {Field}Validator.java
+        │   └── {Entity}Rule.java    # Service-level ValidationRule (ADR-0023)
+        └── config/                  # Optional configuration/properties
 ```
 
-**Public API** (root package):
-- DTOs
-- Events
-- Service interfaces (if needed)
+Implementation packages may group capabilities into subpackages (for example
+`{module}.internal.families`); the `.internal` boundary applies to the whole
+subtree. Organize each capability by responsibility (ADR-0022): keep core
+lifecycle types at the capability root and put exceptions, resolvers,
+validators, and optional config in canonical subpackages. When a module has no
+capability split, use the subpackages directly under `.internal` (for example
+`organization.internal.errors`). Nested subpackages remain implementation
+types, never public module API. Java visibility inside `.internal` is not the
+module boundary (ADR-0002); cross-module access is rejected by
+`ApplicationModules.verify()`.
 
-**Internal** (internal package):
-- Repositories
-- Service implementations
-- Controllers
-- Mappers
+**Public API** (root package):
+- Read/write DTOs and query-shaped list read models (`Post*`/`Patch*`,
+  `*Dto`, `*SummaryDto`/`*ListItemDto`)
+- Search filters
+- Events
+- Named interfaces for shared contracts (if needed)
+
+**Internal** (`.internal` subtree):
+- Capability root: entities/aggregates, repositories, mappers, service
+  implementations, controllers, specifications, and small one-off converters
+- `.errors`: typed domain exceptions and internal runtime wrappers (unless
+  promoted to public API for cross-module use; ADR-0021)
+- `.resolvers`: `SortResolver`/sort-field and `ConstraintViolationResolver`
+  implementations (ADRs 0019-0020)
+- `.validators`: custom Bean Validation annotations and
+  `ConstraintValidator` implementations, plus pure service-level
+  `ValidationRule<WriteDto>` components evaluated by `ValidationRuleResolver`
+  (ADR-0023)
+- `.config`: optional configuration and properties classes (existing
+  `identity.internal.config` precedent)
+- Tests stay in the nearest existing test package rather than mirroring every
+  implementation subpackage
 
 ---
 
@@ -786,14 +1047,17 @@ After generating code, **always run**:
 # Compile
 ./mvnw clean compile
 
-# Run ArchUnit tests
-./mvnw test -Dtest=ArchitectureTest
+# Run ArchUnit and Modulith boundary tests
+./mvnw test -Dtest=ArchitectureTest,ChurchCrmApiApplicationTests
 
 # Check specific rule
 ./mvnw test -Dtest=ArchitectureTest#organizationIdParametersShouldBeUuid
 ```
 
-**All 8 tests must pass** before considering code complete.
+**All 8 ArchUnit tests and `ApplicationModules.verify()` must pass** before
+considering code complete. Integration tests use real PostgreSQL/Keycloak
+(ADR-0016); add query-count tests (Hibernate statistics) for paged reads that
+load to-one associations (ADR-0019).
 
 ---
 
@@ -863,16 +1127,16 @@ class Product {
 public Dto get(UUID id, UUID organizationId) {
     return repository.findById(id)
         .map(mapper::toDto)
-        .orElseThrow(() -> new NotFoundException("Entity", id));
+        .orElseThrow(() -> new EntityNotFoundException(id));
 }
 
 // CORRECT - Check ownership
 public Dto get(UUID id, UUID organizationId) {
     Entity entity = repository.findById(id)
-        .orElseThrow(() -> new NotFoundException("Entity", id));
+        .orElseThrow(() -> new EntityNotFoundException(id));
     
     if (!entity.getOrganizationId().equals(organizationId)) {
-        throw new NotFoundException("Entity", id);  // 404!
+        throw new EntityNotFoundException(id);  // 404!
     }
     
     return mapper.toDto(entity);
@@ -888,18 +1152,36 @@ if (!entity.getOrganizationId().equals(organizationId)) {
 
 // CORRECT - Security through obscurity
 if (!entity.getOrganizationId().equals(organizationId)) {
-    throw new NotFoundException("Entity", id);  // 404 hides existence
+    throw new EntityNotFoundException(id);  // 404 hides existence
 }
+```
+
+### ❌ Mistake 7: Passing free-form `Sort` or returning `Page<T>`
+```java
+// WRONG - no whitelist, leaks Spring Data envelope
+@GetMapping
+public Page<EntityDto> search(Pageable pageable) {
+    return repository.findAll(pageable).map(mapper::toDto);
+}
+
+// CORRECT - whitelisted sort and project envelope (ADR-0019)
+pageable = PageableSortResolver.resolve(pageable, sortResolver);
+Page<Entity> page = repository.findAll(spec, pageable);
+return PageResponse.from(page.map(mapper::toSummary));
 ```
 
 ---
 
 ## 📚 Additional Resources
 
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** - Full architectural decisions document
-- **[EXCEPTION_HANDLING.md](EXCEPTION_HANDLING.md)** - Exception handling patterns
-- **[ARCHUNIT_ORGANIZATION_ID_RULE.md](ARCHUNIT_ORGANIZATION_ID_RULE.md)** - @OrganizationId rule details
-- **[ARCHUNIT_CONTROLLER_RESPONSE_RULE.md](ARCHUNIT_CONTROLLER_RESPONSE_RULE.md)** - ResponseEntity rule details
+- **[docs/adr/README.md](docs/adr/README.md)** — Architecture Decision Record index (ADRs 0001-0023)
+- **[.agents/skills/church-crm-backend/SKILL.md](.agents/skills/church-crm-backend/SKILL.md)** — Project-specific backend conventions and overrides for pinned upstream skills
+- **[docs/adr/0019-paged-search-filtering-and-sorting.md](docs/adr/0019-paged-search-filtering-and-sorting.md)** — Paged search, filtering, and sorting contract
+- **[docs/adr/0020-composable-constraint-violation-resolution.md](docs/adr/0020-composable-constraint-violation-resolution.md)** — Database constraint conflict resolution through typed resolvers
+- **[docs/adr/0021-typed-domain-exceptions.md](docs/adr/0021-typed-domain-exceptions.md)** — Typed domain exceptions for service-layer errors
+- **[docs/adr/0022-organize-capability-internals-by-responsibility.md](docs/adr/0022-organize-capability-internals-by-responsibility.md)** — Responsibility subpackages inside capability internals
+- **[docs/adr/0023-aggregate-service-validation-errors.md](docs/adr/0023-aggregate-service-validation-errors.md)** — Ordered pure service validation rules with aggregated field errors
+- **[openspec/config.yaml](openspec/config.yaml)** — OpenSpec project context and artifact rules
 
 ---
 
@@ -911,6 +1193,11 @@ When implementing business rules that must be enforced at the database level:
 - **Partial indexes**: Use WHERE clauses for conditional uniqueness (e.g., one main congregation per church)
 - **Foreign keys**: Always include CASCADE DELETE for proper relationship management
 - **Check constraints**: For complex business rules that can be expressed in SQL
+- **Conflict mapping**: Map flush-time `DataIntegrityViolationException` through
+  typed `ConstraintViolationResolver<WriteDto>` components in `.resolvers` and
+  `ConflictSafeSave.saveAndFlush(...)` with a service-specific typed
+  `RuntimeException` fallback; keep friendly pre-checks before saving (ADRs
+  0020-0022)
 
 Example partial unique index for one main congregation per church:
 ```sql
@@ -924,21 +1211,23 @@ WHERE is_main = true;
 ## 🔄 Code Generation Workflow
 
 1. **Read AGENTS.md** (this file)
-2. **Choose appropriate template** from above
-3. **Replace placeholders** with actual names
-4. **Generate code** using Serena MCP tools only:
+2. **Read `docs/adr/README.md`** and the relevant ADR(s)
+3. **Load `.agents/skills/church-crm-backend/SKILL.md`**
+4. **Choose appropriate template** from above
+5. **Replace placeholders** with actual names
+6. **Generate code** using Serena MCP tools only:
    - `serena_create_text_file` for new files
    - `serena_replace_content` for existing file edits
    - `serena_read_file` to read files
    - `serena_find_file` to find files
    - `serena_search_for_pattern` to search code
    - `serena_execute_shell_command` for compilation/testing
-5. **Run compilation**: `serena_execute_shell_command "./mvnw clean compile"`
-6. **Run ArchUnit tests**: `serena_execute_shell_command "./mvnw test -Dtest=ArchitectureTest"`
-7. **Fix violations** if any using Serena tools
-8. **Verify all 8 rules pass**
-9. **Run full test suite**: `serena_execute_shell_command "./mvnw test"`
-10. **Code review** and merge
+7. **Run compilation**: `serena_execute_shell_command "./mvnw clean compile"`
+8. **Run ArchUnit and Modulith tests**: `serena_execute_shell_command "./mvnw test -Dtest=ArchitectureTest,ChurchCrmApiApplicationTests"`
+9. **Fix violations** if any using Serena tools
+10. **Verify all 8 rules and `ApplicationModules.verify()` pass**
+11. **Run full test suite**: `serena_execute_shell_command "./mvnw test"`
+12. **Code review** and merge
 
 ---
 
@@ -947,11 +1236,18 @@ WHERE is_main = true;
 Generated code is complete when:
 
 ✅ Compiles without errors  
-✅ All 8 ArchUnit rules pass  
-✅ Follows templates from this document  
+✅ All 8 ArchUnit rules and `ApplicationModules.verify()` pass  
+✅ Follows templates and the project-owned backend skill  
+
+✅ Places internal types by responsibility (`errors`, `resolvers`, `validators`, capability root) per ADR-0022
+
+✅ Service-level validation uses ordered pure `ValidationRule<WriteDto>` components and `ValidationRuleResolver` aggregates field-level 400 errors (ADR-0023)
+
 ✅ Has OpenAPI documentation  
 ✅ Includes organization-scoped security  
 ✅ Returns ResponseEntity from controllers  
+✅ Separates write and read DTOs; list read models are query-shaped  
+✅ Paged search endpoints follow ADR-0019  
 ✅ Uses base exception types  
 ✅ Has proper logging  
 
@@ -1009,4 +1305,4 @@ Common placeholders used in templates:
 
 ---
 
-**Remember**: When in doubt, check existing code in the `organization` module for reference implementations!
+**Remember**: When in doubt, check existing code in the `organization` and `membership` modules for reference implementations! For paged search, read `FamilyService`/`PersonService` and ADR-0019.

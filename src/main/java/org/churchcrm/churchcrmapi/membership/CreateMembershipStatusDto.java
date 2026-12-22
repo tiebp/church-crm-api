@@ -12,14 +12,14 @@ import jakarta.validation.constraints.Size;
  */
 @Schema(description = "Request to create a membership status")
 public record CreateMembershipStatusDto(
-        @Schema(description = "Machine-readable status code", example = "member", required = true)
+        @Schema(description = "Machine-readable status code", example = "member", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "Code cannot be blank")
         @Size(min = 1, max = 50, message = "Code must be between 1 and 50 characters")
         @Pattern(regexp = "^[a-z][a-z0-9_]*$",
                 message = "Code must start with a lowercase letter and contain only lowercase letters, digits, and underscores")
         String code,
 
-        @Schema(description = "Human-readable status label", example = "Member", required = true)
+        @Schema(description = "Human-readable status label", example = "Member", requiredMode = Schema.RequiredMode.REQUIRED)
         @NotBlank(message = "Label cannot be blank")
         @Size(min = 1, max = 100, message = "Label must be between 1 and 100 characters")
         String label,
