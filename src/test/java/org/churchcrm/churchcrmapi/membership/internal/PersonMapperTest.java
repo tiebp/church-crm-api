@@ -227,6 +227,7 @@ class PersonMapperTest {
 
     private Family family(String name) {
         Family family = new Family();
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return family;
     }

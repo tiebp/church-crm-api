@@ -4,11 +4,13 @@ import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
 import org.churchcrm.churchcrmapi.organization.ChurchCreated;
+import org.churchcrm.churchcrmapi.organization.OrganizationFacade;
 import org.churchcrm.churchcrmapi.utils.TestAuditingConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.modulith.test.ApplicationModuleTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.modulith.test.Scenario;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,6 +22,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 @ApplicationModuleTest
 @Import(TestAuditingConfig.class)
 class MembershipStatusSeederTest {
+
+    @MockitoBean
+    private OrganizationFacade organizationFacade;
 
     @Autowired
     private MembershipStatusSeeder seeder;

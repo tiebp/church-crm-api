@@ -18,6 +18,7 @@ class MembershipListDtoSerializationTest {
         var dto = new FamilySummaryDto(
                 UUID.randomUUID(),
                 UUID.randomUUID(),
+                UUID.randomUUID(),
                 "Doe",
                 new FamilyAddressDto("123 Main Street", null, "Springfield", null, null, null),
                 LocalDate.of(2005, 6, 18));
@@ -27,6 +28,7 @@ class MembershipListDtoSerializationTest {
         assertThat(json)
                 .contains("\"id\"")
                 .contains("\"churchId\"")
+                .contains("\"congregationId\"")
                 .contains("\"name\"")
                 .contains("\"address\"")
                 .contains("\"weddingDate\"")

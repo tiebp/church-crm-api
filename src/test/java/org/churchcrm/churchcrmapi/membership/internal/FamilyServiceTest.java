@@ -6,13 +6,18 @@ import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.membership.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.*;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyCongregationNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyMainCongregationNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyNameConflictResolver;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyRosterSort;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.PatchFamilyNameConflictResolver;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
+import org.churchcrm.churchcrmapi.organization.OrganizationFacade;
+import org.churchcrm.churchcrmapi.organization.CongregationDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -52,9 +57,6 @@ class FamilyServiceTest {
     @Mock
     private FamilyRepository repository;
 
-    @Mock
-    private PersonRepository personRepository;
-
     @Spy
     private PersonMapper personMapper = new PersonMapperImpl();
 
@@ -64,16 +66,20 @@ class FamilyServiceTest {
     @Spy
     private FamilySortResolver familySortResolver = new FamilySortResolver();
 
+    @Mock
+    private OrganizationFacade organizationFacade;
+
     private FamilyService service;
 
     @BeforeEach
     void setUp() {
         service = new FamilyService(
                 repository,
-                personRepository,
                 mapper,
                 familySortResolver,
-                List.of(new FamilyNameConflictResolver()));
+                organizationFacade,
+                List.of(new FamilyNameConflictResolver()),
+                List.of(new PatchFamilyNameConflictResolver()));
     }
 
     @Test
@@ -82,7 +88,11 @@ class FamilyServiceTest {
         var dto = new PostFamilyDto(
                 "  Doe  ",
                 new PostFamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"),
-                LocalDate.of(2005, 6, 18));
+                LocalDate.of(2005, 6, 18),
+                null);
+        UUID congregationId = UUID.randomUUID();
+        when(organizationFacade.findMainByChurchId(churchId))
+                .thenReturn(Optional.of(congregation(churchId, congregationId)));
         when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> {
             Family saved = invocation.getArgument(0);
             saved.setId(UUID.randomUUID());
@@ -98,6 +108,7 @@ class FamilyServiceTest {
         var result = service.create(dto, churchId);
 
         assertThat(result.churchId()).isEqualTo(churchId);
+        assertThat(result.congregationId()).isEqualTo(congregationId);
         assertThat(result.name()).isEqualTo("Doe");
         assertThat(result.address()).isEqualTo(new FamilyAddressDto(
                 "123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"));
@@ -112,7 +123,7 @@ class FamilyServiceTest {
     @Test
     void createRejectsDuplicateNameInSameChurch() {
         UUID churchId = UUID.randomUUID();
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
         when(repository.existsByChurchIdAndNameIgnoreCase(churchId, "Doe")).thenReturn(true);
 
         assertThatThrownBy(() -> service.create(dto, churchId))
@@ -121,12 +132,15 @@ class FamilyServiceTest {
                 .isEqualTo("name");
 
         verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(organizationFacade);
     }
 
     @Test
     void createMapsUniqueIndexRaceToConflict() {
         UUID churchId = UUID.randomUUID();
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
+        when(organizationFacade.findMainByChurchId(churchId))
+                .thenReturn(Optional.of(congregation(churchId, UUID.randomUUID())));
         when(repository.saveAndFlush(any(Family.class)))
                 .thenThrow(constraintViolation(FamilyNameConflictResolver.UNIQUE_NAME_INDEX));
 
@@ -139,7 +153,9 @@ class FamilyServiceTest {
     @Test
     void createMapsUnknownConstraintRaceToGenericConflict() {
         UUID churchId = UUID.randomUUID();
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
+        when(organizationFacade.findMainByChurchId(churchId))
+                .thenReturn(Optional.of(congregation(churchId, UUID.randomUUID())));
         when(repository.saveAndFlush(any(Family.class)))
                 .thenThrow(constraintViolation("idx_other"));
 
@@ -156,7 +172,9 @@ class FamilyServiceTest {
     @Test
     void createLeavesAuditFieldsToTheListener() {
         UUID churchId = UUID.randomUUID();
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
+        when(organizationFacade.findMainByChurchId(churchId))
+                .thenReturn(Optional.of(congregation(churchId, UUID.randomUUID())));
         AtomicReference<Family> persisted = new AtomicReference<>();
         when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> {
             Family saved = invocation.getArgument(0);
@@ -176,9 +194,11 @@ class FamilyServiceTest {
     }
 
     @Test
-    void createUsesOnlyFamilyRepository() {
+    void createUsesOnlyFamilyRepositoryAndCongregationDirectory() {
         UUID churchId = UUID.randomUUID();
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
+        when(organizationFacade.findMainByChurchId(churchId))
+                .thenReturn(Optional.of(congregation(churchId, UUID.randomUUID())));
         when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> {
             Family saved = invocation.getArgument(0);
             saved.setId(UUID.randomUUID());
@@ -190,6 +210,247 @@ class FamilyServiceTest {
         verify(repository).existsByChurchIdAndNameIgnoreCase(churchId, "Doe");
         verify(repository).saveAndFlush(any(Family.class));
         verifyNoMoreInteractions(repository);
+        verify(organizationFacade).findMainByChurchId(churchId);
+    }
+
+    @Test
+    void createWithProvidedCongregationAssignsItWithoutMainLookup() {
+        UUID churchId = UUID.randomUUID();
+        UUID congregationId = UUID.randomUUID();
+        var dto = new PostFamilyDto("Doe", null, null, congregationId);
+        when(organizationFacade.findByIdAndChurchId(congregationId, churchId))
+                .thenReturn(Optional.of(congregation(churchId, congregationId)));
+        when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> {
+            Family saved = invocation.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        var result = service.create(dto, churchId);
+
+        assertThat(result.congregationId()).isEqualTo(congregationId);
+        verify(organizationFacade).findByIdAndChurchId(congregationId, churchId);
+        verify(organizationFacade, never()).findMainByChurchId(any());
+    }
+
+    @Test
+    void createRejectsUnknownCongregationWithoutSaving() {
+        UUID churchId = UUID.randomUUID();
+        UUID congregationId = UUID.randomUUID();
+        var dto = new PostFamilyDto("Doe", null, null, congregationId);
+        when(organizationFacade.findByIdAndChurchId(congregationId, churchId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(FamilyCongregationNotFoundException.class);
+
+        verify(repository, never()).saveAndFlush(any());
+        verify(organizationFacade, never()).findMainByChurchId(any());
+    }
+
+    @Test
+    void createRejectsMissingMainCongregationWithoutSaving() {
+        UUID churchId = UUID.randomUUID();
+        var dto = new PostFamilyDto("Doe", null, null, null);
+        when(organizationFacade.findMainByChurchId(churchId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(FamilyMainCongregationNotFoundException.class);
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateNameChangesNamePreservesCongregationRosterAndAudit() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID congregationId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(congregationId);
+        var audit = new Audit();
+        audit.setCreatedBy("creator");
+        audit.setCreatedAt(Instant.parse("2026-01-01T10:00:00Z"));
+        audit.setUpdatedBy("creator");
+        audit.setUpdatedAt(Instant.parse("2026-01-01T10:00:00Z"));
+        family.setAudit(audit);
+        UUID personId = UUID.randomUUID();
+        Person rosterMember = person(churchId, familyId, personId, "husband", "John", "Doe", "member");
+        family.setPeople(List.of(rosterMember));
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "New Name", familyId)).thenReturn(false);
+        when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> {
+            Family saved = invocation.getArgument(0);
+            saved.getAudit().setUpdatedBy("editor");
+            saved.getAudit().setUpdatedAt(Instant.parse("2026-01-02T10:00:00Z"));
+            return saved;
+        });
+
+        var result = service.update(familyId, new PatchFamilyDto("  New Name  ", null), churchId);
+
+        assertThat(result.name()).isEqualTo("New Name");
+        assertThat(result.congregationId()).isEqualTo(congregationId);
+        assertThat(result.people()).extracting(PersonDto::id).containsExactly(personId);
+        assertThat(result.createdBy()).isEqualTo("creator");
+        assertThat(result.createdAt()).isEqualTo(Instant.parse("2026-01-01T10:00:00Z"));
+        assertThat(result.updatedBy()).isEqualTo("editor");
+        assertThat(result.updatedAt()).isEqualTo(Instant.parse("2026-01-02T10:00:00Z"));
+        verify(repository).saveAndFlush(any(Family.class));
+        verifyNoInteractions(organizationFacade);
+    }
+
+    @Test
+    void updateCongregationChangesCongregationAndKeepsName() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID oldCongregationId = UUID.randomUUID();
+        UUID newCongregationId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(oldCongregationId);
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(organizationFacade.findByIdAndChurchId(newCongregationId, churchId))
+                .thenReturn(Optional.of(congregation(churchId, newCongregationId)));
+        when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.update(familyId, new PatchFamilyDto("Doe", newCongregationId), churchId);
+
+        assertThat(result.name()).isEqualTo("Doe");
+        assertThat(result.congregationId()).isEqualTo(newCongregationId);
+        verify(repository, never()).existsByChurchIdAndNameIgnoreCaseAndIdNot(any(), any(), any());
+        verify(repository).saveAndFlush(any(Family.class));
+    }
+
+    @Test
+    void updateBothFieldsAppliesBoth() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID oldCongregationId = UUID.randomUUID();
+        UUID newCongregationId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(oldCongregationId);
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "Smith", familyId)).thenReturn(false);
+        when(organizationFacade.findByIdAndChurchId(newCongregationId, churchId))
+                .thenReturn(Optional.of(congregation(churchId, newCongregationId)));
+        when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.update(
+                familyId, new PatchFamilyDto("Smith", newCongregationId), churchId);
+
+        assertThat(result.name()).isEqualTo("Smith");
+        assertThat(result.congregationId()).isEqualTo(newCongregationId);
+        verify(repository).saveAndFlush(any(Family.class));
+    }
+
+    @Test
+    void updateIdenticalValuesReturnsUnchangedWithoutSaving() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID congregationId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(congregationId);
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+
+        var result = service.update(familyId, new PatchFamilyDto("Doe", congregationId), churchId);
+
+        assertThat(result.name()).isEqualTo("Doe");
+        assertThat(result.congregationId()).isEqualTo(congregationId);
+        verifyNoInteractions(organizationFacade);
+        verify(repository, never()).existsByChurchIdAndNameIgnoreCaseAndIdNot(any(), any(), any());
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateAllowsCaseOnlyOwnNameChange() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(UUID.randomUUID());
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "DOE", familyId)).thenReturn(false);
+        when(repository.saveAndFlush(any(Family.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var result = service.update(familyId, new PatchFamilyDto("DOE", null), churchId);
+
+        assertThat(result.name()).isEqualTo("DOE");
+        verify(repository).saveAndFlush(any(Family.class));
+    }
+
+    @Test
+    void updateRejectsDuplicateNameWithoutSaving() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "Smith", familyId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.update(familyId, new PatchFamilyDto("Smith", null), churchId))
+                .isInstanceOf(FamilyNameAlreadyExistsException.class)
+                .extracting(ex -> ((ConflictException) ex).getConflictType())
+                .isEqualTo("name");
+
+        verifyNoInteractions(organizationFacade);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateRejectsUnknownCongregationWithoutSaving() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID unknownCongregationId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        family.setCongregationId(UUID.randomUUID());
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(organizationFacade.findByIdAndChurchId(unknownCongregationId, churchId))
+                .thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(
+                familyId, new PatchFamilyDto("Doe", unknownCongregationId), churchId))
+                .isInstanceOf(FamilyCongregationNotFoundException.class);
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateRejectsMissingFamily() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.update(familyId, new PatchFamilyDto("Smith", null), churchId))
+                .isInstanceOf(FamilyNotFoundException.class);
+
+        verifyNoInteractions(organizationFacade);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void updateMapsUniqueNameRaceToConflict() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "Smith", familyId)).thenReturn(false);
+        when(repository.saveAndFlush(any(Family.class)))
+                .thenThrow(constraintViolation(FamilyNameConflictResolver.UNIQUE_NAME_INDEX));
+
+        assertThatThrownBy(() -> service.update(familyId, new PatchFamilyDto("Smith", null), churchId))
+                .isInstanceOf(FamilyNameAlreadyExistsException.class)
+                .extracting(ex -> ((ConflictException) ex).getConflictType())
+                .isEqualTo("name");
+    }
+
+    @Test
+    void updateMapsUnknownConstraintRaceToGenericConflict() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        Family family = family(churchId, familyId, "Doe");
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.of(family));
+        when(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, "Smith", familyId)).thenReturn(false);
+        when(repository.saveAndFlush(any(Family.class)))
+                .thenThrow(constraintViolation("idx_other"));
+
+        assertThatThrownBy(() -> service.update(familyId, new PatchFamilyDto("Smith", null), churchId))
+                .isInstanceOf(FamilyConflictException.class);
     }
 
     @Test
@@ -197,7 +458,7 @@ class FamilyServiceTest {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         Family family = family(churchId, familyId, "Doe Family");
-        when(repository.findByChurchIdAndId(churchId, familyId))
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER))
                 .thenReturn(Optional.of(family));
 
         UUID husbandId = UUID.randomUUID();
@@ -222,8 +483,7 @@ class FamilyServiceTest {
         husband.setMembershipStatus(status("member", "Member"));
         childAmy.setMembershipStatus(status("member", "Member"));
         List<Person> roster = List.of(other, childZoe, wife, husband, childAmy);
-        when(personRepository.findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER))
-                .thenReturn(roster);
+        family.setPeople(roster);
 
         var result = service.getById(familyId, churchId);
 
@@ -234,19 +494,16 @@ class FamilyServiceTest {
                 .containsOnly("Doe Family");
         assertThat(result.people()).extracting(person -> person.membershipInfo().statusLabel())
                 .containsExactly(null, "Member", "Guest", "Member", "Member");
-        verify(repository).findByChurchIdAndId(churchId, familyId);
-        verify(personRepository).findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER);
-        verifyNoMoreInteractions(repository, personRepository);
+        verify(repository).findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER);
+        verifyNoMoreInteractions(repository);
     }
 
     @Test
     void getByIdReturnsEmptyRosterForFamilyWithoutPeople() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findByChurchIdAndId(churchId, familyId))
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER))
                 .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
-        when(personRepository.findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER))
-                .thenReturn(List.of());
 
         var result = service.getById(familyId, churchId);
 
@@ -257,22 +514,20 @@ class FamilyServiceTest {
     void getByIdReturnsNotFoundForMissingFamily() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
+        when(repository.findByChurchIdAndId(churchId, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getById(familyId, churchId))
                 .isInstanceOf(FamilyNotFoundException.class);
-        verifyNoInteractions(personRepository);
     }
 
     @Test
     void getByIdReturnsNotFoundForFamilyInAnotherChurch() {
         UUID churchX = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findByChurchIdAndId(churchX, familyId)).thenReturn(Optional.empty());
+        when(repository.findByChurchIdAndId(churchX, familyId, FamilyRosterSort.FAMILY_ORDER)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getById(familyId, churchX))
                 .isInstanceOf(FamilyNotFoundException.class);
-        verifyNoInteractions(personRepository);
     }
 
     @Test
@@ -370,6 +625,19 @@ class FamilyServiceTest {
         family.setChurchId(churchId);
         family.setName(name);
         return family;
+    }
+
+    private CongregationDto congregation(UUID churchId, UUID congregationId) {
+        return new CongregationDto(
+                congregationId,
+                churchId,
+                "Main Congregation",
+                true,
+                null,
+                null,
+                null,
+                null,
+                null);
     }
 
     private Person person(

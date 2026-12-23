@@ -55,7 +55,7 @@ class FamilyGetQueryCountTest {
     private EntityManager entityManager;
 
     @Test
-    void getByIdLoadsFamilyAndOrderedRosterWithLabelsInTwoQueries() {
+    void getByIdLoadsFamilyAndOrderedRosterWithLabelsInOneQuery() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
         createStatus(churchId, "member", "Member", true);
@@ -79,12 +79,13 @@ class FamilyGetQueryCountTest {
                 .containsExactly("Elder", "Guide");
         assertThat(family.people()).extracting(person -> person.membershipInfo().statusLabel())
                 .containsExactly("Guest", "Member");
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
     }
 
     private UUID createFamily(UUID churchId, String name) {
         Family family = new Family();
         family.setChurchId(churchId);
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return familyRepository.saveAndFlush(family).getId();
     }

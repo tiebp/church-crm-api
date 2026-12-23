@@ -40,6 +40,9 @@ class FamilyRepositoryTest {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private jakarta.persistence.EntityManager entityManager;
+
     @Test
     void uniqueIndexRejectsDuplicateNameCaseInsensitively() {
         UUID churchId = UUID.randomUUID();
@@ -86,7 +89,7 @@ class FamilyRepositoryTest {
                 """, String.class);
 
         assertThat(columns).contains(
-                "id", "church_id", "name", "line1", "line2", "city", "state", "country",
+                "id", "church_id", "congregation_id", "name", "line1", "line2", "city", "state", "country",
                 "postal_code", "wedding_date", "created_at", "updated_at", "created_by", "updated_by");
 
         Integer indexCount = jdbcTemplate.queryForObject("""
@@ -94,10 +97,31 @@ class FamilyRepositoryTest {
                 FROM pg_indexes
                 WHERE schemaname = 'membership'
                   AND tablename = 'families'
-                  AND indexname IN ('idx_families_church_id', 'idx_families_unique_name_per_church')
+                  AND indexname IN (
+                      'idx_families_church_id',
+                      'idx_families_unique_name_per_church',
+                      'idx_families_congregation_id')
                 """, Integer.class);
 
-        assertThat(indexCount).isEqualTo(2);
+        assertThat(indexCount).isEqualTo(3);
+    }
+
+    @Test
+    void existsByNameExcludingSelfIsChurchScopedAndExcludesGivenId() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        Family doe = repository.saveAndFlush(family(churchX, "Doe"));
+        Family smith = repository.saveAndFlush(family(churchX, "Smith"));
+        repository.saveAndFlush(family(churchY, "Jones"));
+
+        assertThat(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(
+                churchX, "smith", doe.getId())).isTrue();
+        assertThat(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(
+                churchX, "DOE", doe.getId())).isFalse();
+        assertThat(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(
+                churchX, "jones", smith.getId())).isFalse();
+        assertThat(repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(
+                churchY, "smith", doe.getId())).isFalse();
     }
 
     @Test
@@ -206,6 +230,26 @@ class FamilyRepositoryTest {
                 churchY, familyId, FamilyRosterSort.ORDER)).isEmpty();
     }
 
+    @Test
+    void findByChurchIdAndIdLoadsOrderedRosterWithEntityGraph() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = repository.saveAndFlush(family(churchId, "Doe")).getId();
+        saveStatus(churchId, "member");
+        saveRole(churchId, "early", "Early", 10);
+        saveRole(churchId, "late", "Late", 20);
+        UUID lateId = uuid(11);
+        UUID earlyId = uuid(10);
+        savePerson(lateId, churchId, familyId, "Adams", "Aaron", "late");
+        savePerson(earlyId, churchId, familyId, "Doe", "Zoe", "early");
+        entityManager.clear();
+
+        Family loaded = repository.findByChurchIdAndId(
+                churchId, familyId, FamilyRosterSort.FAMILY_ORDER).orElseThrow();
+
+        assertThat(loaded.getPeople()).extracting(Person::getId)
+                .containsExactly(earlyId, lateId);
+    }
+
     private void saveStatus(UUID churchId, String code) {
         jdbcTemplate.update("""
                 INSERT INTO membership.membership_statuses
@@ -243,6 +287,7 @@ class FamilyRepositoryTest {
     private Family family(UUID churchId, String name) {
         var family = new Family();
         family.setChurchId(churchId);
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return family;
     }

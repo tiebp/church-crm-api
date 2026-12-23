@@ -4,7 +4,7 @@ import net.datafaker.Faker;
 import org.churchcrm.churchcrmapi.organization.ChurchCreated;
 import org.churchcrm.churchcrmapi.utils.TestAuditingConfig;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
-import org.churchcrm.churchcrmapi.organization.internal.IChurchService;
+import org.churchcrm.churchcrmapi.organization.internal.church.IChurchService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;

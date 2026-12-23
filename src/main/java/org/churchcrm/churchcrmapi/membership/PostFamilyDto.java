@@ -8,6 +8,7 @@ import jakarta.validation.constraints.Size;
 import org.churchcrm.churchcrmapi.crosscutting.utils.StringUtils;
 
 import java.time.LocalDate;
+import java.util.UUID;
 
 /**
  * Request DTO for creating a Family.
@@ -26,7 +27,10 @@ public record PostFamilyDto(
 
         @Schema(description = "Optional wedding date in ISO-8601 format", example = "2005-06-18")
         @JsonFormat(pattern = "yyyy-MM-dd")
-        LocalDate weddingDate
+        LocalDate weddingDate,
+
+        @Schema(description = "Optional congregation ID within the caller's church; omitted defaults to the main congregation")
+        UUID congregationId
 ) {
     public PostFamilyDto {
         name = StringUtils.normalize(name);

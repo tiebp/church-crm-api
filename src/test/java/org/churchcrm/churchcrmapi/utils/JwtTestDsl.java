@@ -11,6 +11,7 @@ import java.util.UUID;
 public final class JwtTestDsl {
 
     private UUID organizationId;
+    private String subject = "user";
     private final List<String> roles = new ArrayList<>();
 
     public static JwtTestDsl jwt() {
@@ -22,6 +23,11 @@ public final class JwtTestDsl {
         return this;
     }
 
+    public JwtTestDsl subject(String subject) {
+        this.subject = subject;
+        return this;
+    }
+
     public JwtTestDsl admin() {
         this.roles.add("ADMIN");
         return this;
@@ -30,6 +36,7 @@ public final class JwtTestDsl {
     public RequestPostProcessor build() {
         return org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
                 .jwt(jwt -> {
+                    jwt.subject(subject);
                     jwt.claim("organization_id", organizationId.toString());
                     jwt.claim("resource_access", Map.of(
                             "church-cms-api", Map.of("roles", roles)

@@ -7,30 +7,30 @@ Defines church-scoped congregation management so authenticated users can list an
 ## ADDED Requirements
 
 ### Requirement: Create congregation
-The system SHALL allow a church ADMIN to create a congregation for the church identified by the JWT `organization_id` claim via `POST /congregations`.
+The system SHALL allow a church ADMIN to create a congregation for the church identified by the JWT `organization_id` claim via `POST /churches/congregation`.
 
 #### Scenario: Successful creation with required fields only
 - **GIVEN** a valid JWT for church X with the ADMIN role and a request body containing only a valid `name`
-- **WHEN** the client calls `POST /congregations`
+- **WHEN** the client calls `POST /churches/congregation`
 - **THEN** the system creates a congregation for church X and returns HTTP 201
 
 #### Scenario: Successful creation with address
 - **GIVEN** a valid JWT for church X with the ADMIN role and a request with a valid `name` and complete `address`
-- **WHEN** the client calls `POST /congregations`
+- **WHEN** the client calls `POST /churches/congregation`
 - **THEN** the system returns HTTP 201 with the stored address returned unchanged
 
 #### Scenario: Omitted address remains null
 - **GIVEN** a valid JWT for church X with the ADMIN role and a request with no `address`
-- **WHEN** the client calls `POST /congregations`
+- **WHEN** the client calls `POST /churches/congregation`
 - **THEN** the system returns HTTP 201 and the response `address` is null
 
 ### Requirement: Create congregation response
-The system SHALL return HTTP 201 with the created congregation detail read model and a `Location` header of `/congregations/{id}`. New congregations SHALL be non-main and SHALL return the JWT `churchId`, the trimmed `name`, `isMain: false`, the stored `address`, and non-null audit fields.
+The system SHALL return HTTP 201 with the created congregation detail read model and a `Location` header of `/churches/congregation/{id}`. New congregations SHALL be non-main and SHALL return the JWT `churchId`, the trimmed `name`, `isMain: false`, the stored `address`, and non-null audit fields.
 
 #### Scenario: Response body and location
 - **GIVEN** a successful congregation creation
 - **WHEN** the response is returned
-- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the trimmed `name`, `isMain: false`, `address`, and audit fields, and the `Location` header is `/congregations/{id}`
+- **THEN** the body contains the server-generated `id`, the JWT `churchId`, the trimmed `name`, `isMain: false`, `address`, and audit fields, and the `Location` header is `/churches/congregation/{id}`
 
 #### Scenario: Location resolves to the created congregation
 - **GIVEN** a successful congregation creation
@@ -38,21 +38,21 @@ The system SHALL return HTTP 201 with the created congregation detail read model
 - **THEN** the system returns HTTP 200 with the same congregation detail read model
 
 ### Requirement: Congregation creation authorization
-`POST /congregations` SHALL require a valid JWT and the `ADMIN` role. Requests without a valid JWT SHALL return HTTP 401; authenticated non-ADMIN requests SHALL return HTTP 403; rejected requests SHALL persist nothing.
+`POST /churches/congregation` SHALL require a valid JWT and the `ADMIN` role. Requests without a valid JWT SHALL return HTTP 401; authenticated non-ADMIN requests SHALL return HTTP 403; rejected requests SHALL persist nothing.
 
 #### Scenario: Unauthenticated request
 - **GIVEN** a creation request without a valid JWT
-- **WHEN** the client calls `POST /congregations`
+- **WHEN** the client calls `POST /churches/congregation`
 - **THEN** the system returns HTTP 401 and no congregation is persisted
 
 #### Scenario: Authenticated non-admin user
 - **GIVEN** a valid JWT for church X without the ADMIN role
-- **WHEN** the client calls `POST /congregations` with a valid request
+- **WHEN** the client calls `POST /churches/congregation` with a valid request
 - **THEN** the system returns HTTP 403 and no congregation is persisted
 
 #### Scenario: Authenticated admin user
 - **GIVEN** a valid JWT for church X with the ADMIN role and a valid request
-- **WHEN** the client calls `POST /congregations`
+- **WHEN** the client calls `POST /churches/congregation`
 - **THEN** the system returns HTTP 201
 
 ### Requirement: Organization-scoped congregation creation
@@ -123,65 +123,65 @@ The system SHALL record `createdBy`, `createdAt`, `updatedBy`, and `updatedAt` f
 - **THEN** `createdBy` and `updatedBy` identify that user and `createdAt` and `updatedAt` are set
 
 ### Requirement: List congregations
-The system SHALL allow any authenticated user to list congregations in the JWT church via `GET /congregations`, returning an unpaged JSON array ordered by main congregation first, then `name` ascending, then `id` ascending.
+The system SHALL allow any authenticated user to list congregations in the JWT church via `GET /churches/congregation`, returning an unpaged JSON array ordered by main congregation first, then `name` ascending, then `id` ascending.
 
 #### Scenario: Authenticated user lists churches congregations
 - **GIVEN** an authenticated user for church X and congregations in church X
-- **WHEN** the client calls `GET /congregations`
+- **WHEN** the client calls `GET /churches/congregation`
 - **THEN** the system returns HTTP 200 with only church X congregations, ordered main-first then by `name` ascending and `id` ascending
 
 #### Scenario: Main congregation appears first
 - **GIVEN** church X has a main congregation and additional congregations
-- **WHEN** the client calls `GET /congregations`
+- **WHEN** the client calls `GET /churches/congregation`
 - **THEN** the main congregation is the first entry regardless of its name
 
 #### Scenario: Same name tie-breaker
 - **GIVEN** church X has two non-main congregations with the same name
-- **WHEN** the client calls `GET /congregations`
+- **WHEN** the client calls `GET /churches/congregation`
 - **THEN** the system orders the two entries by `id` ascending
 
 #### Scenario: Unauthenticated list request
 - **GIVEN** no valid JWT
-- **WHEN** the client calls `GET /congregations`
+- **WHEN** the client calls `GET /churches/congregation`
 - **THEN** the system returns HTTP 401
 
 ### Requirement: Congregation summary read model
-List entries from `GET /congregations` SHALL contain `id`, `churchId`, `name`, `isMain`, and `address`. They SHALL NOT include audit fields; omitting those fields from list entries SHALL NOT change audit recording.
+List entries from `GET /churches/congregation` SHALL contain `id`, `churchId`, `name`, `isMain`, and `address`. They SHALL NOT include audit fields; omitting those fields from list entries SHALL NOT change audit recording.
 
 #### Scenario: Summary omits audit
 - **GIVEN** a church with congregations
-- **WHEN** the client calls `GET /congregations`
+- **WHEN** the client calls `GET /churches/congregation`
 - **THEN** each entry contains `id`, `churchId`, `name`, `isMain`, and `address` and contains no `createdBy`, `createdAt`, `updatedBy`, or `updatedAt` fields
 
 ### Requirement: Church isolation for congregation list
-The system SHALL return only congregations belonging to the JWT church on `GET /congregations`; congregations of other churches SHALL never appear.
+The system SHALL return only congregations belonging to the JWT church on `GET /churches/congregation`; congregations of other churches SHALL never appear.
 
 #### Scenario: Other church congregations excluded
 - **GIVEN** church X has only its main congregation and church Y has additional congregations
-- **WHEN** an authenticated user for church X calls `GET /congregations`
+- **WHEN** an authenticated user for church X calls `GET /churches/congregation`
 - **THEN** the response contains only church X's main congregation and no church Y congregation
 
 ### Requirement: Get congregation by ID
-The system SHALL allow any authenticated user to retrieve one congregation by id via `GET /congregations/{id}`, scoped to the church in the JWT `organization_id` claim.
+The system SHALL allow any authenticated user to retrieve one congregation by id via `GET /churches/congregation/{id}`, scoped to the church in the JWT `organization_id` claim.
 
 #### Scenario: Congregation found
 - **GIVEN** a congregation in church X and an authenticated user for church X
-- **WHEN** the user calls `GET /congregations/{id}`
+- **WHEN** the user calls `GET /churches/congregation/{id}`
 - **THEN** the system returns HTTP 200 with the congregation detail read model including audit fields
 
 #### Scenario: Unauthenticated request
 - **GIVEN** no valid JWT
-- **WHEN** the user calls `GET /congregations/{id}`
+- **WHEN** the user calls `GET /churches/congregation/{id}`
 - **THEN** the system returns HTTP 401 and discloses no congregation data
 
 #### Scenario: Nonexistent congregation
 - **GIVEN** an authenticated user for church X and an id that does not exist
-- **WHEN** the user calls `GET /congregations/{id}`
+- **WHEN** the user calls `GET /churches/congregation/{id}`
 - **THEN** the system returns HTTP 404
 
 #### Scenario: Congregation in another church
 - **GIVEN** a congregation in church Y and an authenticated user for church X
-- **WHEN** the user calls `GET /congregations/{id}`
+- **WHEN** the user calls `GET /churches/congregation/{id}`
 - **THEN** the system returns HTTP 404, never HTTP 403, and discloses no congregation data
 
 ### Requirement: Congregation database constraints
@@ -216,7 +216,7 @@ The system SHALL return RFC 9457 ProblemDetail errors per ADR-0013: HTTP 400 wit
 - **THEN** the response is HTTP 500 with a generic ProblemDetail that exposes no internal details
 
 ### Requirement: Congregation endpoint surface
-The system SHALL expose `POST /congregations`, `GET /congregations`, and `GET /congregations/{id}`. Update and delete operations for congregations SHALL NOT be supported.
+The system SHALL expose `POST /churches/congregation`, `GET /churches/congregation`, and `GET /churches/congregation/{id}`. Update and delete operations for congregations SHALL NOT be supported.
 
 #### Scenario: OpenAPI exposes congregation operations
 - **GIVEN** the generated OpenAPI document

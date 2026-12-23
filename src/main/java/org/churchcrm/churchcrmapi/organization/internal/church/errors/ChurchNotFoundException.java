@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.organization.internal.errors;
+package org.churchcrm.churchcrmapi.organization.internal.church.errors;
 
 import lombok.Getter;
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;

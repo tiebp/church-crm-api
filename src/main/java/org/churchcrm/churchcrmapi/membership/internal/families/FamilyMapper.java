@@ -33,6 +33,7 @@ public interface FamilyMapper {
      */
     @Mapping(target = "id", source = "family.id")
     @Mapping(target = "churchId", source = "family.churchId")
+    @Mapping(target = "congregationId", source = "family.congregationId")
     @Mapping(target = "name", source = "family.name")
     @Mapping(target = "address", source = "family.address")
     @Mapping(target = "weddingDate", source = "family.weddingDate")
@@ -56,6 +57,7 @@ public interface FamilyMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "audit", ignore = true)
     @Mapping(target = "churchId", ignore = true)
+    @Mapping(target = "congregationId", ignore = true)
     @Mapping(target = "people", ignore = true)
     Family toEntity(PostFamilyDto dto);
 

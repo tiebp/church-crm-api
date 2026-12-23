@@ -34,6 +34,8 @@ class FamilyMapperTest {
         var entity = new Family();
         entity.setId(UUID.randomUUID());
         entity.setChurchId(UUID.randomUUID());
+        UUID congregationId = UUID.randomUUID();
+        entity.setCongregationId(congregationId);
         entity.setName("Doe");
         entity.setAddress(new FamilyAddress("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"));
         entity.setWeddingDate(LocalDate.of(2005, 6, 18));
@@ -51,6 +53,7 @@ class FamilyMapperTest {
 
         assertThat(dto.id()).isEqualTo(entity.getId());
         assertThat(dto.churchId()).isEqualTo(entity.getChurchId());
+        assertThat(dto.congregationId()).isEqualTo(congregationId);
         assertThat(dto.name()).isEqualTo("Doe");
         assertThat(dto.address()).isEqualTo(new FamilyAddressDto(
                 "123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"));
@@ -119,6 +122,8 @@ class FamilyMapperTest {
         var entity = new Family();
         entity.setId(UUID.randomUUID());
         entity.setChurchId(UUID.randomUUID());
+        UUID congregationId = UUID.randomUUID();
+        entity.setCongregationId(congregationId);
         entity.setName("Doe");
         entity.setAddress(new FamilyAddress("123 Main Street", null, "Springfield", null, null, null));
         entity.setWeddingDate(LocalDate.of(2005, 6, 18));
@@ -127,6 +132,7 @@ class FamilyMapperTest {
 
         assertThat(dto.id()).isEqualTo(entity.getId());
         assertThat(dto.churchId()).isEqualTo(entity.getChurchId());
+        assertThat(dto.congregationId()).isEqualTo(congregationId);
         assertThat(dto.name()).isEqualTo("Doe");
         assertThat(dto.address()).isEqualTo(new FamilyAddressDto(
                 "123 Main Street", null, "Springfield", null, null, null));
@@ -145,12 +151,14 @@ class FamilyMapperTest {
     @Test
     void toEntityMapsCreateFieldsAndIgnoresServerControlledFields() {
         var address = new PostFamilyAddressDto("123 Main Street", null, "Springfield", null, null, null);
-        var dto = new PostFamilyDto("Doe", address, LocalDate.of(2005, 6, 18));
+        UUID congregationId = UUID.randomUUID();
+        var dto = new PostFamilyDto("Doe", address, LocalDate.of(2005, 6, 18), congregationId);
 
         var entity = mapper.toEntity(dto);
 
         assertThat(entity.getId()).isNull();
         assertThat(entity.getChurchId()).isNull();
+        assertThat(entity.getCongregationId()).isNull();
         assertThat(entity.getName()).isEqualTo("Doe");
         assertThat(entity.getAddress()).isEqualTo(new FamilyAddress("123 Main Street", null, "Springfield", null, null, null));
         assertThat(entity.getWeddingDate()).isEqualTo(LocalDate.of(2005, 6, 18));
@@ -161,7 +169,7 @@ class FamilyMapperTest {
 
     @Test
     void toEntityMapsNullAddressToNull() {
-        var dto = new PostFamilyDto("Doe", null, null);
+        var dto = new PostFamilyDto("Doe", null, null, null);
 
         var entity = mapper.toEntity(dto);
 

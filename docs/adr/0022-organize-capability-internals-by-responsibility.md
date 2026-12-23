@@ -50,9 +50,27 @@ Keep the capability's core lifecycle types together at
   and do not yet form a cohesive group.
 
 A module may place components directly at `{module}.internal` when it has no
-capability split (for example `organization.internal` and `identity.internal`);
-membership uses capability packages such as `membership.internal.people`,
+capability split (for example `identity.internal`); `organization` uses
+`organization.internal.church` and `organization.internal.congregation`, while
+`membership` uses capability packages such as `membership.internal.people`,
 `membership.internal.families`, and `membership.internal.statuses`.
+
+### Module-level facade
+
+When a capability-backed module exposes a public contract consumed by other
+modules, keep the contract in `{module}/` and place its implementation at the
+`{module}.internal` root as a thin facade, even when the module has capability
+subpackages. Name the public contract `*Facade` and the internal implementation
+`*FacadeService`; the implementation delegates to capability services and owns
+no domain logic. Example: `organization.OrganizationFacade` is implemented by
+`organization.internal.OrganizationFacadeService`, which delegates to
+`organization.internal.congregation.CongregationService`.
+
+Embedded value objects shared by sibling capabilities live with the capability
+that owns their persisted model; sibling capabilities may import them within
+`.internal`. For example, `organization.internal.congregation.Address` is the
+congregation address value object also used by `ChurchMapper` during church
+creation.
 
 ### Responsibility subpackages
 
@@ -107,7 +125,9 @@ The layout is therefore:
 
 - `[.{capability}]` is optional: modules without multiple capabilities keep
   their root at `{module}.internal` and add the same subpackages there (for
-  example `organization.internal.errors` and `identity.internal.errors`).
+  example `organization.internal.church.errors`,
+  `organization.internal.congregation.errors`, and
+  `identity.internal.errors`).
 - Create only the subpackages a capability actually needs; do not add empty
   placeholder packages.
 - Do not create a separate subpackage for every individual class. Add a new
@@ -137,7 +157,10 @@ The layout is therefore:
   `resolvers`.
 - `membership.internal.statuses`: core types at the root plus `errors` and
   `resolvers`.
-- `organization.internal`: core types at the root plus `errors`.
+- `organization.internal.church`: core types at the root plus `errors`.
+- `organization.internal.congregation`: core types at the root plus `errors`.
+- `organization.internal`: `OrganizationFacadeService` facade implementing the
+  public `OrganizationFacade` contract and delegating to `CongregationService`.
 - `identity.internal`: core types at the root plus `errors` and `config`.
 
 ### Application and migration
@@ -216,8 +239,12 @@ The layout is therefore:
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/families/resolvers/FamilySortResolver.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/errors/MembershipStatusNotFoundException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/membership/internal/statuses/resolvers/MembershipStatusCodeConflictResolver.java`
-- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchNotFoundException.java`
-- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/errors/ChurchHostnameAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/OrganizationFacade.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/OrganizationFacadeService.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/church/errors/ChurchNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/church/errors/ChurchHostnameAlreadyExistsException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/congregation/errors/CongregationNotFoundException.java`
+- `src/main/java/org/churchcrm/churchcrmapi/organization/internal/congregation/errors/CongregationConflictException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/errors/KeycloakUserCreationException.java`
 - `src/main/java/org/churchcrm/churchcrmapi/identity/internal/config/KeycloakConfig.java`
 - `src/test/java/org/churchcrm/churchcrmapi/membership/internal/families/FamilySortResolverTest.java`

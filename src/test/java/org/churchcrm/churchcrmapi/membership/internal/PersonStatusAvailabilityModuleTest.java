@@ -9,11 +9,13 @@ import org.churchcrm.churchcrmapi.membership.internal.people.PersonService;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
+import org.churchcrm.churchcrmapi.organization.OrganizationFacade;
 import org.churchcrm.churchcrmapi.utils.TestAuditingConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.modulith.test.ApplicationModuleTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.UUID;
@@ -24,6 +26,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Import(TestAuditingConfig.class)
 @Transactional
 class PersonStatusAvailabilityModuleTest {
+
+    @MockitoBean
+    private OrganizationFacade organizationFacade;
 
     @Autowired
     private PersonService personService;
@@ -87,6 +92,7 @@ class PersonStatusAvailabilityModuleTest {
     private UUID createFamily(UUID churchId, String name) {
         Family family = new Family();
         family.setChurchId(churchId);
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return familyRepository.saveAndFlush(family).getId();
     }

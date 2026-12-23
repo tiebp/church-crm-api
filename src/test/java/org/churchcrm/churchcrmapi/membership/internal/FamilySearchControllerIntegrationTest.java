@@ -35,8 +35,8 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchReturnsPagedFamiliesScopedToChurchAndFiltersByName() throws Exception {
-        UUID churchX = UUID.randomUUID();
-        UUID churchY = UUID.randomUUID();
+        UUID churchX = createChurchWithMain();
+        UUID churchY = createChurchWithMain();
         createFamily(churchX, "Doe Family");
         createFamily(churchX, "Smith Family");
         createFamily(churchY, "Doe Family");
@@ -60,7 +60,7 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchMatchesNameCaseInsensitivelyWithPartialFragment() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         createFamily(churchId, "Doe Family");
         createFamily(churchId, "Smith Family");
 
@@ -75,7 +75,7 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchDefaultsToOldestUpdatedFirstAndTwentyRows() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         Instant oldest = Instant.parse("2026-01-01T10:00:00Z");
         createFamily(churchId, "Zeta", oldest.plusSeconds(20));
         createFamily(churchId, "Alpha", oldest.plusSeconds(10));
@@ -92,7 +92,7 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchSortsByNameWhenRequested() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         createFamily(churchId, "Zeta");
         createFamily(churchId, "Alpha");
         createFamily(churchId, "Beta");
@@ -107,7 +107,7 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchReturnsEmptyPageForNoMatches() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         createFamily(churchId, "Doe Family");
 
         mockMvc.perform(get("/membership/families")
@@ -123,12 +123,14 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void listResponseOmitsRosterAndAuditFields() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         createFamily(churchId, "Doe Family");
 
         mockMvc.perform(get("/membership/families")
                         .with(user(churchId)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].congregationId")
+                        .value(mainCongregationId(churchId).toString()))
                 .andExpect(jsonPath("$.content[0].people").doesNotExist())
                 .andExpect(jsonPath("$.content[0].createdBy").doesNotExist())
                 .andExpect(jsonPath("$.content[0].createdAt").doesNotExist())
@@ -144,7 +146,7 @@ class FamilySearchControllerIntegrationTest {
 
     @Test
     void searchClampsConfiguredPagingAndRejectsInvalidSort() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         mockMvc.perform(get("/membership/families")
                         .with(user(churchId))
@@ -178,11 +180,31 @@ class FamilySearchControllerIntegrationTest {
     private UUID createFamily(UUID churchId, String name, Instant updatedAt) {
         UUID familyId = UUID.randomUUID();
         Timestamp timestamp = Timestamp.from(updatedAt);
+        UUID congregationId = mainCongregationId(churchId);
         jdbcTemplate.update("""
                 INSERT INTO membership.families
-                    (id, church_id, name, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?)
-                """, familyId, churchId, name, timestamp, timestamp);
+                    (id, church_id, congregation_id, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, familyId, churchId, congregationId, name, timestamp, timestamp);
         return familyId;
+    }
+
+    private UUID createChurchWithMain() {
+        UUID churchId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO organization.churches (id, name, host_name) VALUES (?, ?, ?)",
+                churchId, "Test Church", "church-" + churchId);
+        jdbcTemplate.update("""
+                INSERT INTO organization.congregations (id, church_id, name, is_main)
+                VALUES (?, ?, 'Main Congregation', true)
+                """, UUID.randomUUID(), churchId);
+        return churchId;
+    }
+
+    private UUID mainCongregationId(UUID churchId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT id FROM organization.congregations
+                WHERE church_id = ? AND is_main = true
+                """, UUID.class, churchId);
     }
 }

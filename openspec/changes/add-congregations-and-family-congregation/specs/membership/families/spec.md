@@ -90,16 +90,16 @@ The system SHALL accept an optional `congregationId` on family creation. When om
 - **THEN** the system returns HTTP 404, never HTTP 403, and no family is persisted
 
 ### Requirement: Update family basic details
-The system SHALL allow any authenticated user to update a family's `name` and/or `congregationId` via `PATCH /membership/families/{id}`, scoped to the caller's church. Omitted fields SHALL remain unchanged and an empty patch SHALL return the unchanged family.
+The system SHALL allow any authenticated user to update a family via `PATCH /membership/families/{id}`, scoped to the caller's church. `name` SHALL be required and `congregationId` SHALL be optional; an omitted or equal `congregationId` SHALL leave the current assignment unchanged, and a missing or invalid `name` SHALL return HTTP 400.
 
 #### Scenario: Update family name
 - **GIVEN** a family F in church X named `Doe` assigned to congregation M
-- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with a new valid `name`
+- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with a new valid `name` and no `congregationId`
 - **THEN** the system returns HTTP 200 with the updated name, unchanged `congregationId` M, and unchanged roster
 
 #### Scenario: Update family congregation
-- **GIVEN** a family F in church X assigned to congregation M and another congregation C in church X
-- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with `congregationId` C
+- **GIVEN** a family F in church X named `Doe` assigned to congregation M and another congregation C in church X
+- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with its current `name` and `congregationId` C
 - **THEN** the system returns HTTP 200 with `congregationId` C, the name unchanged, and the roster unchanged
 
 #### Scenario: Update both fields
@@ -107,22 +107,27 @@ The system SHALL allow any authenticated user to update a family's `name` and/or
 - **WHEN** a user for church X calls `PATCH /membership/families/{id}` with a new valid `name` and a valid `congregationId`
 - **THEN** the system returns HTTP 200 with both updated values
 
-#### Scenario: Omitted fields remain unchanged
+#### Scenario: Omitted congregation remains unchanged
 - **GIVEN** a family F in church X with a name and congregation
-- **WHEN** a user for church X sends a patch containing only one of the two updatable fields
-- **THEN** the omitted field retains its previous value
+- **WHEN** a user for church X sends a patch containing only the required `name`
+- **THEN** the omitted `congregationId` retains its previous value
 
-#### Scenario: Empty patch returns unchanged family
-- **GIVEN** a family F in church X
-- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with an empty object
+#### Scenario: Matching congregation remains unchanged
+- **GIVEN** a family F in church X named `Doe` assigned to congregation C
+- **WHEN** a user for church X patches that family with `name` `Doe` and `congregationId` C
 - **THEN** the system returns HTTP 200 with the family unchanged and updates no audit fields
 
-### Requirement: Family update validation
-For PATCH, a supplied `name` SHALL be trimmed and 3-200 characters, and SHALL remain case-insensitively unique within the church excluding the family itself. A supplied `congregationId` SHALL reference a congregation in the caller's church or return HTTP 404.
-
-#### Scenario: Updated name too short or blank
+#### Scenario: Missing name is rejected
 - **GIVEN** a family F in church X
-- **WHEN** a user sends a patch whose `name` is null, empty, blank, or shorter than 3 characters after trimming
+- **WHEN** a user for church X calls `PATCH /membership/families/{id}` with an empty object or only a `congregationId`
+- **THEN** the system returns HTTP 400 with a field error for `name` and updates nothing
+
+### Requirement: Family update validation
+For PATCH, `name` SHALL be required, trimmed, and 3-200 characters, and SHALL remain case-insensitively unique within the church excluding the family itself. When `congregationId` is supplied and differs from the family's current congregation, it SHALL reference a congregation in the caller's church or return HTTP 404; an omitted or matching `congregationId` leaves the current assignment unchanged.
+
+#### Scenario: Missing, null, empty, blank, or too-short name
+- **GIVEN** a family F in church X
+- **WHEN** a user sends a patch whose `name` is missing, null, empty, blank, or shorter than 3 characters after trimming
 - **THEN** the system returns HTTP 400 with a field error for `name` and updates nothing
 
 #### Scenario: Updated name too long
@@ -147,12 +152,12 @@ For PATCH, a supplied `name` SHALL be trimmed and 3-200 characters, and SHALL re
 
 #### Scenario: Unknown congregation on update
 - **GIVEN** a family F in church X
-- **WHEN** a user patches F with a `congregationId` that does not exist
+- **WHEN** a user patches F with its current `name` and a `congregationId` that does not exist
 - **THEN** the system returns HTTP 404 and updates nothing
 
 #### Scenario: Cross-church congregation on update
 - **GIVEN** a family F in church X and a congregation C in church Y
-- **WHEN** a user for church X patches F with `congregationId` C
+- **WHEN** a user for church X patches F with its current `name` and `congregationId` C
 - **THEN** the system returns HTTP 404, never HTTP 403, and updates nothing
 
 ### Requirement: Family update authorization and organization scope
@@ -179,16 +184,16 @@ For PATCH, a supplied `name` SHALL be trimmed and 3-200 characters, and SHALL re
 - **THEN** the system returns HTTP 404, never HTTP 403, and updates nothing
 
 ### Requirement: Family update audit
-Updating a family SHALL preserve `createdBy` and `createdAt` and SHALL set `updatedBy` to the authenticated principal and `updatedAt` to a server-generated timestamp when at least one field changes. An empty patch SHALL NOT modify audit fields.
+Updating a family SHALL preserve `createdBy` and `createdAt` and SHALL set `updatedBy` to the authenticated principal and `updatedAt` to a server-generated timestamp when at least one field changes. A valid no-op patch SHALL NOT modify audit fields.
 
 #### Scenario: Audit fields on successful update
 - **GIVEN** a family in church X created by user A and later updated by user B
 - **WHEN** the update changes the name or congregation
 - **THEN** `createdBy` and `createdAt` remain those of user A and the original creation, while `updatedBy` is user B and `updatedAt` is server-generated and not earlier than the previous value
 
-#### Scenario: Empty patch preserves audit
+#### Scenario: No-op patch preserves audit
 - **GIVEN** a family in church X with existing audit values
-- **WHEN** a user sends an empty patch
+- **WHEN** a user sends a valid patch containing the current name and current congregation
 - **THEN** `createdBy`, `createdAt`, `updatedBy`, and `updatedAt` remain unchanged
 
 ### Requirement: Family update side effects

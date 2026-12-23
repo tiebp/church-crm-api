@@ -51,6 +51,9 @@ public class Family {
     @Column(name = "church_id", nullable = false)
     private UUID churchId;
 
+    @Column(name = "congregation_id", nullable = false)
+    private UUID congregationId;
+
     @Column(nullable = false, length = 200)
     private String name;
 

@@ -17,12 +17,14 @@ import org.churchcrm.churchcrmapi.crosscutting.web.PaginationQueryParams;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.FamilySummaryDto;
+import org.churchcrm.churchcrmapi.membership.PatchFamilyDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -53,6 +55,7 @@ public class FamilyController {
             description = """
                     Creates a family for the church from the JWT organization_id claim.
                     Any authenticated user may create a family. Any churchId in the request body is ignored.
+                    When congregationId is omitted the family is assigned to the church's main congregation.
                     """,
             security = @SecurityRequirement(name = "bearer-jwt")
     )
@@ -70,6 +73,11 @@ public class FamilyController {
             @ApiResponse(
                     responseCode = "401",
                     description = "Unauthorized - Invalid or missing JWT",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Referenced congregation not found or the church has no main congregation",
                     content = @Content
             ),
             @ApiResponse(
@@ -175,5 +183,62 @@ public class FamilyController {
             @OrganizationId UUID churchId) {
 
         return ResponseEntity.ok(service.getById(id, churchId));
+    }
+
+    /**
+     * Update a family's name and/or congregation.
+     * ArchUnit Rule #8: MUST return ResponseEntity
+     */
+    @PatchMapping("/{id}")
+    @Operation(
+            summary = "Update family basic details",
+            description = """
+                    Updates a family's required name and optional congregation within the church from
+                    the JWT organization_id claim. An omitted congregationId remains unchanged; an
+                    empty or otherwise invalid patch returns 400. Any authenticated user may update a
+                    family. The congregation cannot be cleared.
+                    """,
+            security = @SecurityRequirement(name = "bearer-jwt")
+    )
+    @ApiResponses(value = {
+            @ApiResponse(
+                    responseCode = "200",
+                    description = "Family updated or unchanged",
+                    content = @Content(schema = @Schema(implementation = FamilyDto.class))
+            ),
+            @ApiResponse(
+                    responseCode = "400",
+                    description = "Invalid input",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "401",
+                    description = "Unauthorized - Invalid or missing JWT",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "404",
+                    description = "Family or referenced congregation not found or access denied",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "409",
+                    description = "Conflict - a family with this name already exists in this church",
+                    content = @Content
+            ),
+            @ApiResponse(
+                    responseCode = "500",
+                    description = "Internal server error",
+                    content = @Content
+            )
+    })
+    public ResponseEntity<FamilyDto> update(
+            @Parameter(description = "Family UUID", required = true,
+                    example = "9987eb71-8050-4e44-8f4e-179564bfccca")
+            @PathVariable UUID id,
+            @RequestBody @Valid PatchFamilyDto dto,
+            @OrganizationId UUID churchId) {
+
+        return ResponseEntity.ok(service.update(id, dto, churchId));
     }
 }

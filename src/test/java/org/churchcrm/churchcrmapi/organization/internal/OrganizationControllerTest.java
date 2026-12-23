@@ -9,6 +9,8 @@ import java.util.UUID;
 import org.churchcrm.churchcrmapi.organization.AddressDto;
 import org.churchcrm.churchcrmapi.organization.ChurchDto;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
+import org.churchcrm.churchcrmapi.organization.internal.church.ChurchService;
+import org.churchcrm.churchcrmapi.organization.internal.church.OrganizationController;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;

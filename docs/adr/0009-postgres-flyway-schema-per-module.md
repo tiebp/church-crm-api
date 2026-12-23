@@ -32,6 +32,13 @@ Use **PostgreSQL** with **Flyway** migrations and **one schema per module**:
 - `spring.flyway.baseline-on-migrate: true` for existing databases.
 - Spring Modulith's event publication registry uses its own JDBC schema,
   initialized via `spring.modulith.events.jdbc.schema-initialization.enabled`.
+- Cross-schema foreign keys and runtime joins are prohibited. As an explicit
+  one-time exception, a module migration may read another module's schema to
+  backfill existing rows when a same-database reference cannot be derived from
+  the owning schema; the exception must be documented in the change design and
+  must not become a runtime dependency. For example, membership migration V5
+  backfills `membership.families.congregation_id` from each church's main row
+  in `organization.congregations`.
 
 ## Consequences
 
@@ -75,6 +82,7 @@ Use **PostgreSQL** with **Flyway** migrations and **one schema per module**:
 
 - `src/main/resources/db/migration/organization/V1__create_churches_and_congregations_tables.sql`
 - `src/main/resources/db/migration/identity/V1__create_users_table.sql`
+- `src/main/resources/db/migration/membership/V5__add_family_congregation.sql` — one-time cross-schema backfill exception
 - `src/main/resources/application.yml` — `spring.jpa.hibernate.ddl-auto`,
   `spring.flyway.*`, `spring.modulith.events.jdbc.*`
 - `pom.xml` — `spring-boot-starter-flyway`,
