@@ -1,55 +1,44 @@
 package org.churchcrm.churchcrmapi.membership;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonValue;
 import io.swagger.v3.oas.annotations.media.Schema;
 
+import java.time.Instant;
+import java.util.UUID;
+
 /**
- * Presentation family role codes.
- * The wire format is the lowercase code, not the enum constant name.
+ * DTO for FamilyRole.
+ * Immutable record type for API responses.
  */
-@Schema(description = "Family role", allowableValues = {"husband", "wife", "child", "other"})
-public enum FamilyRoleDto {
+@Schema(description = "Family role configured for a church")
+public record FamilyRoleDto(
+        @Schema(description = "Family role ID", example = "550e8400-e29b-41d4-a716-446655440000")
+        UUID id,
 
-    HUSBAND("husband"),
-    WIFE("wife"),
-    CHILD("child"),
-    OTHER("other");
+        @Schema(description = "Church ID (organization)", example = "550e8400-e29b-41d4-a716-446655440000")
+        UUID churchId,
 
-    private final String code;
+        @Schema(description = "Machine-readable role code", example = "husband")
+        String code,
 
-    FamilyRoleDto(String code) {
-        this.code = code;
-    }
+        @Schema(description = "Human-readable role label", example = "Husband")
+        String label,
 
-    @JsonValue
-    public String code() {
-        return code;
-    }
+        @Schema(description = "Ordering position within the church", example = "0")
+        Integer sortOrder,
 
-    @JsonCreator
-    public static FamilyRoleDto fromCode(String code) {
-        if (code == null) {
-            return null;
-        }
-        for (FamilyRoleDto role : values()) {
-            if (role.code.equals(code)) {
-                return role;
-            }
-        }
-        throw invalid();
-    }
+        @Schema(description = "Whether the role is active", example = "true")
+        Boolean active,
 
-    public static FamilyRoleDto fromFilter(String value) {
-        if (value == null) {
-            return null;
-        }
-        String normalized = value.trim();
-        return normalized.isEmpty() ? null : fromCode(normalized);
-    }
+        @Schema(description = "User who created this role")
+        String createdBy,
 
-    private static IllegalArgumentException invalid() {
-        return new IllegalArgumentException(
-                "Family role must be one of husband, wife, child, other");
-    }
+        @Schema(description = "Creation timestamp")
+        Instant createdAt,
+
+        @Schema(description = "User who last modified this role")
+        String updatedBy,
+
+        @Schema(description = "Last modification timestamp")
+        Instant updatedAt
+) {
 }

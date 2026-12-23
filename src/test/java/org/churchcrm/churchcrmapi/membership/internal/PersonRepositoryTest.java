@@ -8,7 +8,6 @@ import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PersonSearchFilter;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.Page;
@@ -155,6 +154,14 @@ class PersonRepositoryTest {
         assertThat(repository.findByChurchIdAndId(churchX, person.getId()))
                 .contains(person);
         assertThat(repository.findByChurchIdAndId(churchY, person.getId())).isEmpty();
+
+        entityManager.clear();
+        Person loaded = repository.findByChurchIdAndId(churchX, person.getId()).orElseThrow();
+        assertThat(loaded.getFamilyRole()).isEqualTo("wife");
+        assertThat(loaded.getFamilyRoleConfig()).isNotNull();
+        assertThat(loaded.getFamilyRoleConfig().getLabel()).isEqualTo("Wife");
+        assertThat(loaded.getFamily()).isNotNull();
+        assertThat(loaded.getMembershipStatus()).isNotNull();
     }
 
     @Test
@@ -210,7 +217,7 @@ class PersonRepositoryTest {
 
         Page<Person> byRole = repository.findAll(
                 mapper.toSpecification(
-                        new PersonSearchFilter(null, null, FamilyRoleDto.HUSBAND, null), churchId),
+                        new PersonSearchFilter(null, null, "husband", null), churchId),
                 PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
         assertThat(byRole.getContent()).extracting(Person::getId)
                 .containsExactly(husband.getId());
@@ -289,6 +296,12 @@ class PersonRepositoryTest {
                         new PersonSearchFilter(null, familyY, null, null), churchX),
                 PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
         assertThat(crossChurchFamily.getContent()).isEmpty();
+
+        Page<Person> unknownRole = repository.findAll(
+                mapper.toSpecification(
+                        new PersonSearchFilter(null, null, "missing", null), churchX),
+                PageRequest.of(0, 20, Sort.by("name.lastName", "id")));
+        assertThat(unknownRole.getContent()).isEmpty();
     }
 
     @Test
@@ -305,6 +318,9 @@ class PersonRepositoryTest {
         assertThat(loaded.getFamily().getName()).isEqualTo("Doe");
         assertThat(loaded.getMembershipStatus()).isNotNull();
         assertThat(loaded.getMembershipStatus().getCode()).isEqualTo("member");
+        assertThat(loaded.getFamilyRoleConfig()).isNotNull();
+        assertThat(loaded.getFamilyRoleConfig().getCode()).isEqualTo("wife");
+        assertThat(loaded.getFamilyRoleConfig().getLabel()).isEqualTo("Wife");
     }
 
     private Person positionedPerson(
@@ -315,11 +331,12 @@ class PersonRepositoryTest {
             String lastName,
             String familyRole,
             String statusCode) {
+        ensureRole(churchId, familyRole);
         Person person = new Person();
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName(firstName, middleName, lastName));
-        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setFamilyRole(familyRole);
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         return person;
     }
@@ -346,12 +363,35 @@ class PersonRepositoryTest {
         membershipStatusRepository.saveAndFlush(status);
     }
 
+    private void ensureRole(UUID churchId, String code) {
+        String label = switch (code) {
+            case "husband" -> "Husband";
+            case "wife" -> "Wife";
+            case "child" -> "Child";
+            default -> "Other";
+        };
+        int sortOrder = switch (code) {
+            case "husband" -> 0;
+            case "wife" -> 1;
+            case "child" -> 2;
+            default -> 3;
+        };
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active,
+                     created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, ?, ?, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                ON CONFLICT DO NOTHING
+                """, UUID.randomUUID(), churchId, code, label, sortOrder);
+    }
+
     private Person person(UUID churchId, UUID familyId, String statusCode) {
+        ensureRole(churchId, "wife");
         Person person = new Person();
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName("Jane", null, "Doe"));
-        person.setFamilyRole(FamilyRole.WIFE);
+        person.setFamilyRole("wife");
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         return person;
     }

@@ -54,7 +54,8 @@ public class PersonController {
             description = """
                     Creates a person inside the family identified by familyId in the request body.
                     The church comes from the JWT organization_id claim; any churchId in the request
-                    body is ignored. Any authenticated user may create a person. Returns 404 when the
+                    body is ignored. Any authenticated user may create a person. familyRole must match
+                    an active family role code configured for the caller's church. Returns 404 when the
                     family does not exist or belongs to another church.
                     """,
             security = @SecurityRequirement(name = "bearer-jwt")
@@ -67,7 +68,7 @@ public class PersonController {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Invalid input or membership status",
+                    description = "Invalid input, family role, or membership status",
                     content = @Content
             ),
             @ApiResponse(
@@ -105,10 +106,10 @@ public class PersonController {
             summary = "Search people",
             description = """
                     Searches people in the church from the JWT organization_id claim.
-                    Optional filters narrow the result by name, family, family role, and
-                    membership status code. Unknown status codes and families outside the
-                    caller's church return an empty page. Results are paged and ordered
-                    by oldest update first by default.
+                    Optional filters narrow the result by name, family, family role code, and
+                    membership status code. Unknown status codes, unknown family role codes, and
+                    families outside the caller's church return an empty page. Results are paged
+                    and ordered by oldest update first by default.
                     """,
             security = @SecurityRequirement(name = "bearer-jwt")
     )
@@ -119,7 +120,7 @@ public class PersonController {
             ),
             @ApiResponse(
                     responseCode = "400",
-                    description = "Invalid paging, sort, or family role parameters",
+                    description = "Invalid paging or sort parameters",
                     content = @Content
             ),
             @ApiResponse(
@@ -151,8 +152,9 @@ public class PersonController {
             summary = "Get person by ID",
             description = """
                     Retrieves a person from the church in the JWT organization_id claim, resolving
-                    the current family name and membership status label. Any authenticated user may
-                    read a person. Returns 404 when the person does not exist or belongs to another church.
+                    the current family name, family role label, and membership status label. Any
+                    authenticated user may read a person. Returns 404 when the person does not exist
+                    or belongs to another church.
                     """,
             security = @SecurityRequirement(name = "bearer-jwt")
     )

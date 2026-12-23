@@ -1,6 +1,5 @@
 package org.churchcrm.churchcrmapi.membership.internal.families;
 
-import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.stereotype.Repository;
@@ -20,9 +19,6 @@ public interface FamilyRepository extends JpaRepository<Family, UUID>, JpaSpecif
     boolean existsByChurchIdAndNameIgnoreCase(UUID churchId, String name);
 
     Optional<Family> findByChurchIdAndId(UUID churchId, UUID id);
-
-    @EntityGraph(attributePaths = {"people", "people.membershipStatus", "people.family"})
-    Optional<Family> findWithRosterByChurchIdAndId(UUID churchId, UUID id);
 
     List<Family> findByChurchIdAndIdIn(UUID churchId, Collection<UUID> ids);
 }

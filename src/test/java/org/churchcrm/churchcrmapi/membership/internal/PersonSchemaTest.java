@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
@@ -48,6 +49,101 @@ class PersonSchemaTest {
                 """, Integer.class);
 
         assertThat(indexCount).isEqualTo(5);
+    }
+
+    @Test
+    void familyRoleColumnIsWidenedAndUsesCompositeForeignKey() {
+        List<String> familyRoleColumn = jdbcTemplate.queryForList("""
+                SELECT data_type || ':' || character_maximum_length || ':' || is_nullable
+                FROM information_schema.columns
+                WHERE table_schema = 'membership'
+                  AND table_name = 'people'
+                  AND column_name = 'family_role'
+                """, String.class);
+        assertThat(familyRoleColumn).containsExactly("character varying:50:NO");
+
+        Integer checkConstraintCount = jdbcTemplate.queryForObject("""
+                SELECT count(*)
+                FROM information_schema.table_constraints
+                WHERE table_schema = 'membership'
+                  AND table_name = 'people'
+                  AND constraint_name = 'chk_people_family_role'
+                """, Integer.class);
+        assertThat(checkConstraintCount).isZero();
+
+        List<String> localColumns = jdbcTemplate.queryForList("""
+                SELECT a.attname
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN LATERAL unnest(c.conkey) WITH ORDINALITY AS cols(attnum, ord) ON true
+                JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = cols.attnum
+                WHERE n.nspname = 'membership'
+                  AND t.relname = 'people'
+                  AND c.conname = 'fk_people_family_role'
+                ORDER BY cols.ord
+                """, String.class);
+        assertThat(localColumns).containsExactly("church_id", "family_role");
+
+        String referencedTable = jdbcTemplate.queryForObject("""
+                SELECT rn.nspname || '.' || rt.relname
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN pg_class rt ON rt.oid = c.confrelid
+                JOIN pg_namespace rn ON rn.oid = rt.relnamespace
+                WHERE n.nspname = 'membership'
+                  AND t.relname = 'people'
+                  AND c.conname = 'fk_people_family_role'
+                """, String.class);
+        assertThat(referencedTable).isEqualTo("membership.family_roles");
+
+        List<String> referencedColumns = jdbcTemplate.queryForList("""
+                SELECT a.attname
+                FROM pg_constraint c
+                JOIN pg_class t ON t.oid = c.conrelid
+                JOIN pg_namespace n ON n.oid = t.relnamespace
+                JOIN LATERAL unnest(c.confkey) WITH ORDINALITY AS cols(attnum, ord) ON true
+                JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = cols.attnum
+                WHERE n.nspname = 'membership'
+                  AND t.relname = 'people'
+                  AND c.conname = 'fk_people_family_role'
+                ORDER BY cols.ord
+                """, String.class);
+        assertThat(referencedColumns).containsExactly("church_id", "code");
+    }
+
+    @Test
+    void familyRoleForeignKeyRejectsUnconfiguredRole() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = insertFamily(churchId);
+        insertStatus(churchId, "member");
+
+        assertThatThrownBy(() -> jdbcTemplate.update("""
+                INSERT INTO membership.people
+                    (id, church_id, family_id, last_name, family_role, status_code,
+                     created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, 'Doe', 'guardian', 'member',
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                """, UUID.randomUUID(), churchId, familyId))
+                .isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void familyRoleForeignKeyAllowsConfiguredRole() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = insertFamily(churchId);
+        insertStatus(churchId, "member");
+        insertFamilyRole(churchId, "guardian");
+
+        assertThatCode(() -> jdbcTemplate.update("""
+                INSERT INTO membership.people
+                    (id, church_id, family_id, last_name, family_role, status_code,
+                     created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, 'Doe', 'guardian', 'member',
+                        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                """, UUID.randomUUID(), churchId, familyId))
+                .doesNotThrowAnyException();
     }
 
     @Test
@@ -160,7 +256,7 @@ class PersonSchemaTest {
         return familyId;
     }
 
-    private UUID insertPerson(UUID churchId, UUID familyId, String statusCode) {
+    private void insertStatus(UUID churchId, String statusCode) {
         jdbcTemplate.update("""
                 INSERT INTO membership.membership_statuses
                     (id, church_id, code, label, sort_order, is_default, active,
@@ -168,6 +264,21 @@ class PersonSchemaTest {
                 VALUES (?, ?, ?, ?, 0, false, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
                 ON CONFLICT DO NOTHING
                 """, UUID.randomUUID(), churchId, statusCode, statusCode);
+    }
+
+    private void insertFamilyRole(UUID churchId, String code) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active,
+                     created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, ?, 0, true, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                ON CONFLICT DO NOTHING
+                """, UUID.randomUUID(), churchId, code, code);
+    }
+
+    private UUID insertPerson(UUID churchId, UUID familyId, String statusCode) {
+        insertStatus(churchId, statusCode);
+        insertFamilyRole(churchId, "other");
 
         UUID personId = UUID.randomUUID();
         jdbcTemplate.update("""

@@ -3,6 +3,7 @@ package org.churchcrm.churchcrmapi.membership;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PastOrPresent;
 
@@ -24,9 +25,10 @@ public record PostPersonDto(
         @Valid
         PostPersonNameDto name,
 
-        @Schema(description = "Family role code", example = "wife", required = true)
-        @NotNull(message = "Family role is required")
-        FamilyRoleDto familyRole,
+        @Schema(description = "Family role code configured and active for the caller's church",
+                example = "wife", required = true)
+        @NotBlank(message = "Family role is required")
+        String familyRole,
 
         @Schema(description = "Birth date in ISO-8601 format", example = "1985-04-12")
         @JsonFormat(pattern = "yyyy-MM-dd")

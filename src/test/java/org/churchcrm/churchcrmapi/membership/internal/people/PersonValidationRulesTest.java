@@ -1,7 +1,6 @@
 package org.churchcrm.churchcrmapi.membership.internal.people;
 
 import org.churchcrm.churchcrmapi.crosscutting.web.ValidationRule;
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonContactInfoDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
@@ -107,7 +106,7 @@ class PersonValidationRulesTest {
         return new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 dateOfBirth,
                 contactInfo,
                 membershipInfo);

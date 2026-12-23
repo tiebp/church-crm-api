@@ -47,13 +47,13 @@ public class PersonSpecification {
         };
     }
 
-    public static Specification<Person> byFamilyRole(FamilyRole role) {
+    public static Specification<Person> byFamilyRole(String code) {
         return (root, query, criteriaBuilder) -> {
-            if (role == null) {
+            if (code == null || code.trim().isEmpty()) {
                 return criteriaBuilder.conjunction();
             }
 
-            return criteriaBuilder.equal(root.get(Person_.FAMILY_ROLE), role);
+            return criteriaBuilder.equal(root.get(Person_.FAMILY_ROLE), code);
         };
     }
 

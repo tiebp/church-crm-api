@@ -23,8 +23,11 @@ public record PersonListItemDto(
         @Schema(description = "Resolved family name", example = "Doe")
         String familyName,
 
-        @Schema(description = "Family role code", example = "wife")
-        FamilyRoleDto familyRole,
+        @Schema(description = "Stored family role code", example = "wife")
+        String familyRole,
+
+        @Schema(description = "Resolved family role label, including inactive roles", example = "Wife")
+        String familyRoleLabel,
 
         @Schema(description = "Birth date", example = "1985-04-12")
         LocalDate dateOfBirth,

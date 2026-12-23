@@ -68,6 +68,7 @@ class PersonSearchControllerIntegrationTest {
                 .andExpect(jsonPath("$.content[0].familyId").value(familyId.toString()))
                 .andExpect(jsonPath("$.content[0].familyName").value("Doe Family"))
                 .andExpect(jsonPath("$.content[0].familyRole").value("wife"))
+                .andExpect(jsonPath("$.content[0].familyRoleLabel").value("Wife"))
                 .andExpect(jsonPath("$.content[0].dateOfBirth").value(nullValue()))
                 .andExpect(jsonPath("$.content[0].membershipInfo.statusCode").value("member"))
                 .andExpect(jsonPath("$.content[0].membershipInfo.statusLabel").value("Member"))
@@ -87,6 +88,7 @@ class PersonSearchControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(johnId.toString()))
                 .andExpect(jsonPath("$.content[0].familyName").value("Doe Family"))
+                .andExpect(jsonPath("$.content[0].familyRoleLabel").value("Husband"))
                 .andExpect(jsonPath("$.content[0].membershipInfo.statusLabel").value("Guest"))
                 .andExpect(jsonPath("$.last").value(true));
     }
@@ -224,8 +226,48 @@ class PersonSearchControllerIntegrationTest {
                         .with(user(churchId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(personId.toString()))
+                .andExpect(jsonPath("$.content[0].familyRole").value("other"))
+                .andExpect(jsonPath("$.content[0].familyRoleLabel").value("Other"))
                 .andExpect(jsonPath("$.content[0].membershipInfo.statusCode").value("retired"))
                 .andExpect(jsonPath("$.content[0].membershipInfo.statusLabel").value("Retired"));
+    }
+
+    @Test
+    void searchResolvesCustomAndInactiveFamilyRoleLabels() throws Exception {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = createFamily(churchId, "Doe Family");
+        createStatus(churchId, "member", "Member", true);
+        createRole(churchId, "guardian", "Guardian", 40, true);
+        createRole(churchId, "retired_family", "Retired Family", 41, false);
+        UUID activeId = createPerson(
+                churchId, familyId, "Jane", null, "Doe", "guardian", "member");
+        UUID inactiveId = createPerson(
+                churchId, familyId, "John", null, "Doe", "retired_family", "member");
+
+        mockMvc.perform(get("/membership/people")
+                        .with(user(churchId))
+                        .param("familyRole", "guardian"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(activeId.toString()))
+                .andExpect(jsonPath("$.content[0].familyRole").value("guardian"))
+                .andExpect(jsonPath("$.content[0].familyRoleLabel").value("Guardian"));
+
+        mockMvc.perform(get("/membership/people")
+                        .with(user(churchId))
+                        .param("familyRole", "retired_family"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(inactiveId.toString()))
+                .andExpect(jsonPath("$.content[0].familyRole").value("retired_family"))
+                .andExpect(jsonPath("$.content[0].familyRoleLabel").value("Retired Family"));
+
+        mockMvc.perform(get("/membership/people")
+                        .with(user(churchId))
+                        .param("familyRole", "not_configured"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
     }
 
     @Test
@@ -272,7 +314,8 @@ class PersonSearchControllerIntegrationTest {
     }
 
     @Test
-    void searchClampsConfiguredPagingAndRejectsInvalidSortAndFamilyRole() throws Exception {
+    void searchClampsConfiguredPagingRejectsInvalidSortAndTreatsUnknownFamilyRoleAsEmpty()
+            throws Exception {
         UUID churchId = UUID.randomUUID();
 
         mockMvc.perform(get("/membership/people")
@@ -298,8 +341,9 @@ class PersonSearchControllerIntegrationTest {
         mockMvc.perform(get("/membership/people")
                         .with(user(churchId))
                         .param("familyRole", "Husband"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.fieldErrors.familyRole").exists());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content").isEmpty())
+                .andExpect(jsonPath("$.totalElements").value(0));
     }
 
     private RequestPostProcessor user(UUID churchId) {
@@ -325,6 +369,35 @@ class PersonSearchControllerIntegrationTest {
                 """, UUID.randomUUID(), churchId, code, label, active);
     }
 
+    private void createRole(
+            UUID churchId, String code, String label, int sortOrder, boolean active) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active,
+                     created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                ON CONFLICT DO NOTHING
+                """, UUID.randomUUID(), churchId, code, label, sortOrder, active);
+    }
+
+    private void ensureRole(UUID churchId, String roleCode) {
+        String label = switch (roleCode) {
+            case "husband" -> "Husband";
+            case "wife" -> "Wife";
+            case "child" -> "Child";
+            case "other" -> "Other";
+            default -> roleCode;
+        };
+        int sortOrder = switch (roleCode) {
+            case "husband" -> 0;
+            case "wife" -> 1;
+            case "child" -> 2;
+            case "other" -> 3;
+            default -> 4;
+        };
+        createRole(churchId, roleCode, label, sortOrder, true);
+    }
+
     private UUID createPerson(
             UUID churchId,
             UUID familyId,
@@ -346,11 +419,12 @@ class PersonSearchControllerIntegrationTest {
             String familyRole,
             String statusCode,
             Instant updatedAt) {
+        ensureRole(churchId, familyRole);
         Person person = new Person();
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName(firstName, middleName, lastName));
-        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setFamilyRole(familyRole);
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         UUID personId = personRepository.saveAndFlush(person).getId();
         if (updatedAt != null) {

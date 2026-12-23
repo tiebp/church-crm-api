@@ -6,7 +6,6 @@ import jakarta.persistence.EntityManager;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyAddressDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
-import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
@@ -46,9 +45,6 @@ class FamilyControllerIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
-
-    @Autowired
-    private PersonRepository personRepository;
 
     @Autowired
     private MembershipStatusRepository membershipStatusRepository;
@@ -360,34 +356,50 @@ class FamilyControllerIntegrationTest {
     }
 
     @Test
-    void getReturnsRosterOrderedByRoleThenNameWithResolvedLabels() throws Exception {
+    void getReturnsRosterOrderedByConfiguredRoleOrderThenNameAndIdWithResolvedLabels() throws Exception {
         UUID churchId = UUID.randomUUID();
         UUID familyId = create(churchId, """
                 {"name":"Doe Family"}
                 """);
-        createStatus(churchId, "member", "Member");
-        createStatus(churchId, "guest", "Guest");
-        createStatus(churchId, "retired", "Retired");
+        createStatus(churchId, "member", "Member", true);
+        createStatus(churchId, "guest", "Guest", true);
+        createStatus(churchId, "retired", "Retired", false);
+        saveRole(churchId, "guide", "Guide", 1, true);
+        saveRole(churchId, "elder", "Elder", 2, false);
+        saveRole(churchId, "wife", "Wife", 5, true);
+        saveRole(churchId, "husband", "Husband", 10, true);
 
-        UUID otherId = savePerson(churchId, familyId, "other", "Bob", "Smith", "retired");
-        UUID childZoeId = savePerson(churchId, familyId, "child", "Zoe", "Zed", "member");
-        UUID wifeId = savePerson(churchId, familyId, "wife", "Jane", "Doe", "guest");
-        UUID husbandId = savePerson(churchId, familyId, "husband", "John", "Doe", "member");
-        UUID childAmyId = savePerson(churchId, familyId, "child", "Amy", "Doe", "member");
+        UUID guideAdamsId = savePerson(uuid(1), churchId, familyId, "guide", "Zoe", "Adams", "guest");
+        UUID guideAmyFirstId = savePerson(uuid(2), churchId, familyId, "guide", "Amy", "Doe", "member");
+        UUID guideAmySecondId = savePerson(uuid(3), churchId, familyId, "guide", "Amy", "Doe", "member");
+        UUID guideZoeId = savePerson(uuid(4), churchId, familyId, "guide", "Zoe", "Doe", "member");
+        UUID elderBobId = savePerson(uuid(5), churchId, familyId, "elder", "Bob", "Smith", "retired");
+        UUID wifeJaneId = savePerson(uuid(6), churchId, familyId, "wife", "Jane", "Doe", "guest");
+        UUID husbandJohnId = savePerson(uuid(7), churchId, familyId, "husband", "John", "Doe", "member");
         entityManager.clear();
 
         mockMvc.perform(get("/membership/families/" + familyId)
                         .with(user(churchId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.people[0].id").value(husbandId.toString()))
+                .andExpect(jsonPath("$.people.length()").value(7))
+                .andExpect(jsonPath("$.people[0].id").value(guideAdamsId.toString()))
+                .andExpect(jsonPath("$.people[0].familyRole").value("guide"))
+                .andExpect(jsonPath("$.people[0].familyRoleLabel").value("Guide"))
                 .andExpect(jsonPath("$.people[0].familyName").value("Doe Family"))
-                .andExpect(jsonPath("$.people[0].membershipInfo.statusLabel").value("Member"))
-                .andExpect(jsonPath("$.people[1].id").value(wifeId.toString()))
-                .andExpect(jsonPath("$.people[1].membershipInfo.statusLabel").value("Guest"))
-                .andExpect(jsonPath("$.people[2].id").value(childAmyId.toString()))
-                .andExpect(jsonPath("$.people[3].id").value(childZoeId.toString()))
-                .andExpect(jsonPath("$.people[4].id").value(otherId.toString()))
-                .andExpect(jsonPath("$.people[4].membershipInfo.statusLabel").value("Retired"));
+                .andExpect(jsonPath("$.people[0].membershipInfo.statusLabel").value("Guest"))
+                .andExpect(jsonPath("$.people[1].id").value(guideAmyFirstId.toString()))
+                .andExpect(jsonPath("$.people[2].id").value(guideAmySecondId.toString()))
+                .andExpect(jsonPath("$.people[3].id").value(guideZoeId.toString()))
+                .andExpect(jsonPath("$.people[4].id").value(elderBobId.toString()))
+                .andExpect(jsonPath("$.people[4].familyRole").value("elder"))
+                .andExpect(jsonPath("$.people[4].familyRoleLabel").value("Elder"))
+                .andExpect(jsonPath("$.people[4].membershipInfo.statusLabel").value("Retired"))
+                .andExpect(jsonPath("$.people[5].id").value(wifeJaneId.toString()))
+                .andExpect(jsonPath("$.people[5].familyRoleLabel").value("Wife"))
+                .andExpect(jsonPath("$.people[5].membershipInfo.statusLabel").value("Guest"))
+                .andExpect(jsonPath("$.people[6].id").value(husbandJohnId.toString()))
+                .andExpect(jsonPath("$.people[6].familyRoleLabel").value("Husband"))
+                .andExpect(jsonPath("$.people[6].membershipInfo.statusLabel").value("Member"));
     }
 
     @Test
@@ -434,30 +446,47 @@ class FamilyControllerIntegrationTest {
     }
 
     private UUID savePerson(
+            UUID id,
             UUID churchId,
             UUID familyId,
             String familyRole,
             String firstName,
             String lastName,
             String statusCode) {
-        Person person = new Person();
-        person.setChurchId(churchId);
-        person.setFamilyId(familyId);
-        person.setName(new PersonName(firstName, null, lastName));
-        person.setFamilyRole(FamilyRole.fromCode(familyRole));
-        person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
-        return personRepository.saveAndFlush(person).getId();
+        jdbcTemplate.update("""
+                INSERT INTO membership.people
+                    (id, church_id, family_id, family_role, first_name, last_name, status_code)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, id, churchId, familyId, familyRole, firstName, lastName, statusCode);
+        return id;
+    }
+
+    private void saveRole(
+            UUID churchId, String code, String label, int sortOrder, boolean active) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), churchId, code, label, sortOrder, active);
     }
 
     private void createStatus(UUID churchId, String code, String label) {
+        createStatus(churchId, code, label, true);
+    }
+
+    private void createStatus(UUID churchId, String code, String label, boolean active) {
         MembershipStatus status = new MembershipStatus();
         status.setChurchId(churchId);
         status.setCode(code);
         status.setLabel(label);
         status.setSortOrder(0);
         status.setIsDefault(false);
-        status.setActive(true);
+        status.setActive(active);
         membershipStatusRepository.saveAndFlush(status);
+    }
+
+    private UUID uuid(int value) {
+        return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
     }
 
     private long familyCount(UUID churchId) {

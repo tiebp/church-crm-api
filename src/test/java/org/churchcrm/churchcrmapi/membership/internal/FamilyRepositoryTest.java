@@ -4,6 +4,9 @@ import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyMapper;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyRosterSort;
+import org.churchcrm.churchcrmapi.membership.internal.people.Person;
+import org.churchcrm.churchcrmapi.membership.internal.people.PersonRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -30,6 +33,9 @@ class FamilyRepositoryTest {
 
     @Autowired
     private FamilyMapper mapper;
+
+    @Autowired
+    private PersonRepository personRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -160,6 +166,78 @@ class FamilyRepositoryTest {
         assertThat(repository.findByChurchIdAndIdIn(churchX, List.of(familyX.getId(), familyY.getId())))
                 .extracting(Family::getId)
                 .containsExactly(familyX.getId());
+    }
+
+    @Test
+    void rosterQueryIsChurchScopedAndUsesRoleOrderThenNameAndId() {
+        UUID churchX = UUID.randomUUID();
+        UUID churchY = UUID.randomUUID();
+        UUID familyId = repository.saveAndFlush(family(churchX, "Doe")).getId();
+        saveStatus(churchX, "member");
+        saveRole(churchX, "early", "Early", 10);
+        saveRole(churchX, "late", "Late", 20);
+        saveStatus(churchY, "member");
+        saveRole(churchY, "early", "Early", 10);
+
+        UUID lastRoleFirstId = uuid(1);
+        UUID earlyAmyFirstId = uuid(2);
+        UUID earlyAmySecondId = uuid(3);
+        UUID earlyZoeId = uuid(4);
+        UUID lateAaronId = uuid(5);
+        savePerson(lateAaronId, churchX, familyId, "Adams", "Aaron", "late");
+        savePerson(earlyZoeId, churchX, familyId, "Doe", "Zoe", "early");
+        savePerson(earlyAmySecondId, churchX, familyId, "Doe", "Amy", "early");
+        savePerson(earlyAmyFirstId, churchX, familyId, "Doe", "Amy", "early");
+        savePerson(lastRoleFirstId, churchX, familyId, "Adams", "Zoe", "early");
+
+        List<Person> roster = personRepository.findByChurchIdAndFamilyId(
+                churchX, familyId, FamilyRosterSort.ORDER);
+
+        assertThat(roster).extracting(Person::getId)
+                .containsExactly(
+                        lastRoleFirstId,
+                        earlyAmyFirstId,
+                        earlyAmySecondId,
+                        earlyZoeId,
+                        lateAaronId);
+        assertThat(roster).extracting(Person::getFamilyRole)
+                .containsExactly("early", "early", "early", "early", "late");
+        assertThat(personRepository.findByChurchIdAndFamilyId(
+                churchY, familyId, FamilyRosterSort.ORDER)).isEmpty();
+    }
+
+    private void saveStatus(UUID churchId, String code) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.membership_statuses
+                    (id, church_id, code, label, sort_order, is_default, active)
+                VALUES (?, ?, ?, ?, 0, false, true)
+                """, UUID.randomUUID(), churchId, code, code);
+    }
+
+    private void saveRole(UUID churchId, String code, String label, int sortOrder) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active)
+                VALUES (?, ?, ?, ?, ?, true)
+                """, UUID.randomUUID(), churchId, code, label, sortOrder);
+    }
+
+    private void savePerson(
+            UUID id,
+            UUID churchId,
+            UUID familyId,
+            String lastName,
+            String firstName,
+            String familyRole) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.people
+                    (id, church_id, family_id, last_name, first_name, family_role, status_code)
+                VALUES (?, ?, ?, ?, ?, ?, 'member')
+                """, id, churchId, familyId, lastName, firstName, familyRole);
+    }
+
+    private UUID uuid(int value) {
+        return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
     }
 
     private Family family(UUID churchId, String name) {

@@ -1,7 +1,6 @@
 package org.churchcrm.churchcrmapi.membership;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 
 import java.util.UUID;
 
@@ -17,9 +16,9 @@ public record PersonSearchFilter(
         @Schema(description = "Family UUID filter")
         UUID familyId,
 
-        @Schema(description = "Family role filter: husband, wife, child, or other",
-                allowableValues = {"husband", "wife", "child", "other"})
-        FamilyRoleDto familyRole,
+        @Schema(description = "Family role code filter; unknown codes return an empty page",
+                example = "wife")
+        String familyRole,
 
         @Schema(description = "Membership status code filter")
         String statusCode

@@ -10,7 +10,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.LocalDate;
@@ -44,7 +44,7 @@ class PersonValidationTest {
     void minimalRequestHasNoViolations() {
         var dto = new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -89,7 +89,7 @@ class PersonValidationTest {
         var dto = new PostPersonDto(
                 null,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -128,28 +128,29 @@ class PersonValidationTest {
     }
 
     @ParameterizedTest
-    @EnumSource(FamilyRoleDto.class)
-    void validFamilyRolesAreAccepted(FamilyRoleDto familyRole) {
+    @ValueSource(strings = {"husband", "wife", "child", "other", "guardian", "young_adult"})
+    void validFamilyRolesAreAccepted(String familyRole) {
         var dto = personWithFamilyRole(familyRole);
 
         assertThat(validator.validate(dto)).isEmpty();
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Husband", "WIFE", "wife ", "spouse", ""})
-    void invalidFamilyRolesAreRejectedDuringDeserialization(String familyRole) {
-        assertThatThrownBy(() -> objectMapper.readValue("""
-                {"name":{"lastName":"Doe"},"familyRole":"%s",
-                 "membershipInfo":{"statusCode":"guest"}}
-                """.formatted(familyRole), PostPersonDto.class))
-                .isInstanceOf(JsonProcessingException.class);
+    @NullAndEmptySource
+    @ValueSource(strings = {"   "})
+    void blankFamilyRoleIsRejectedDuringValidation(String familyRole) {
+        var dto = personWithFamilyRole(familyRole);
+
+        assertThat(validator.validate(dto))
+                .extracting(violation -> violation.getPropertyPath().toString())
+                .contains("familyRole");
     }
 
     @Test
     void omittedDatesAreAccepted() {
         var dto = new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -161,7 +162,7 @@ class PersonValidationTest {
     void futureDateOfBirthIsRejected() {
         var dto = new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 LocalDate.now().plusDays(1),
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -182,7 +183,7 @@ class PersonValidationTest {
             default -> throw new IllegalArgumentException(field);
         };
         var dto = new PostPersonDto(FAMILY_ID,
-                new PostPersonNameDto(null, null, "Doe"), FamilyRoleDto.OTHER, null, null, info);
+                new PostPersonNameDto(null, null, "Doe"), "other", null, null, info);
 
         assertThat(validator.validate(dto))
                 .extracting(violation -> violation.getPropertyPath().toString())
@@ -211,7 +212,7 @@ class PersonValidationTest {
     void omittedContactInfoIsAccepted() {
         var dto = new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -325,7 +326,7 @@ class PersonValidationTest {
     private PostPersonDto validPerson() {
         return new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto("Jane", "Ann", "Doe"),
-                FamilyRoleDto.WIFE,
+                "wife",
                 LocalDate.of(1985, 4, 12),
                 new PostPersonContactInfoDto(
                         "+1 555 0100", null, null, "jane.doe@example.com",
@@ -339,11 +340,11 @@ class PersonValidationTest {
 
     private PostPersonDto personWithName(PostPersonNameDto name) {
         return new PostPersonDto(FAMILY_ID,
-                name, FamilyRoleDto.OTHER, null, null,
+                name, "other", null, null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
     }
 
-    private PostPersonDto personWithFamilyRole(FamilyRoleDto familyRole) {
+    private PostPersonDto personWithFamilyRole(String familyRole) {
         return new PostPersonDto(FAMILY_ID,
                 new PostPersonNameDto(null, null, "Doe"), familyRole, null, null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -351,7 +352,7 @@ class PersonValidationTest {
 
     private PostPersonDto personWithContact(PostPersonContactInfoDto contact) {
         return new PostPersonDto(FAMILY_ID,
-                new PostPersonNameDto(null, null, "Doe"), FamilyRoleDto.OTHER, null, contact,
+                new PostPersonNameDto(null, null, "Doe"), "other", null, contact,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
     }
 }

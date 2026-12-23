@@ -37,7 +37,7 @@ class PersonOpenApiTest {
                 .andExpect(jsonPath("$.paths['/membership/people'].get.parameters[?(@.name == 'name')].description",
                         hasItem("Case-insensitive first, middle, or last name fragment")))
                 .andExpect(jsonPath("$.paths['/membership/people'].get.parameters[?(@.name == 'familyRole')].description",
-                        hasItem("Family role filter: husband, wife, child, or other")))
+                        hasItem("Family role code filter; unknown codes return an empty page")))
                 .andExpect(jsonPath("$.paths['/membership/people'].get.responses['200']").exists())
                 .andExpect(jsonPath("$.paths['/membership/people'].get.responses['400']").exists())
                 .andExpect(jsonPath("$.paths['/membership/people'].get.responses['401']").exists())
@@ -58,6 +58,8 @@ class PersonOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.familyId").exists())
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.name").exists())
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.familyRole").exists())
+                .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.familyRole.description")
+                        .value("Family role code configured and active for the caller's church"))
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.dateOfBirth").exists())
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.contactInfo").exists())
                 .andExpect(jsonPath("$.components.schemas.PostPersonDto.properties.membershipInfo").exists())
@@ -78,6 +80,7 @@ class PersonOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.familyName").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.name").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.familyRole").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonDto.properties.familyRoleLabel").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.dateOfBirth").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.contactInfo").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonDto.properties.membershipInfo").exists())
@@ -99,6 +102,7 @@ class PersonOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyId").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyName").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyRole").exists())
+                .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.familyRoleLabel").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.dateOfBirth").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.membershipInfo").exists())
                 .andExpect(jsonPath("$.components.schemas.PersonListItemDto.properties.contactInfo")

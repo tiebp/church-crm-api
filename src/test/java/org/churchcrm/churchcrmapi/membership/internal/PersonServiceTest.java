@@ -5,7 +5,6 @@ import org.churchcrm.churchcrmapi.crosscutting.web.AggregateValidationException;
 import org.churchcrm.churchcrmapi.crosscutting.web.InvalidSortException;
 import org.churchcrm.churchcrmapi.crosscutting.web.NotFoundException;
 import org.churchcrm.churchcrmapi.crosscutting.web.ValidationException;
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PersonNameDto;
 import org.churchcrm.churchcrmapi.membership.PersonSearchFilter;
 import org.churchcrm.churchcrmapi.membership.PostPersonContactInfoDto;
@@ -18,6 +17,9 @@ import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
 import org.churchcrm.churchcrmapi.membership.internal.people.validators.*;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRole;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRoleRepository;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRoleSeeder;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
@@ -47,6 +49,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -68,6 +72,12 @@ class PersonServiceTest {
     @Mock
     private MembershipStatusSeeder statusSeeder;
 
+    @Mock
+    private FamilyRoleRepository familyRoleRepository;
+
+    @Mock
+    private FamilyRoleSeeder familyRoleSeeder;
+
     @Spy
     private PersonMapper mapper = new PersonMapperImpl();
 
@@ -83,6 +93,8 @@ class PersonServiceTest {
                 familyRepository,
                 membershipStatusRepository,
                 statusSeeder,
+                familyRoleRepository,
+                familyRoleSeeder,
                 mapper,
                 personSortResolver,
                 List.of(
@@ -111,7 +123,8 @@ class PersonServiceTest {
         assertThat(result.familyId()).isEqualTo(familyId);
         assertThat(result.familyName()).isEqualTo("Doe Family");
         assertThat(result.name()).isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
-        assertThat(result.familyRole()).isEqualTo(FamilyRoleDto.WIFE);
+        assertThat(result.familyRole()).isEqualTo("wife");
+        assertThat(result.familyRoleLabel()).isEqualTo("Wife");
         assertThat(result.dateOfBirth()).isEqualTo(LocalDate.of(1985, 4, 12));
         assertThat(result.contactInfo().cellPhone()).isEqualTo("+1 555 0100");
         assertThat(result.contactInfo().socialNetwork())
@@ -124,10 +137,18 @@ class PersonServiceTest {
         assertThat(result.updatedBy()).isEqualTo("user");
         assertThat(result.updatedAt()).isNotNull();
 
-        InOrder order = inOrder(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        InOrder order = inOrder(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
         order.verify(statusSeeder).seed(churchId);
+        order.verify(familyRoleSeeder).seed(churchId);
         order.verify(familyRepository).findByChurchIdAndId(churchId, familyId);
         order.verify(membershipStatusRepository).findByChurchIdAndCodeAndActiveTrue(churchId, "member");
+        order.verify(familyRoleRepository).findByChurchIdAndCodeAndActiveTrue(churchId, "wife");
         order.verify(repository).saveAndFlush(any(Person.class));
     }
 
@@ -158,7 +179,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -182,7 +203,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto("   ", "  ", "  Doe  "),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 new PostPersonContactInfoDto("   ", "", " ", "  ", null),
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -204,7 +225,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 null,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -214,7 +235,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("familyId"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -228,7 +255,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("unknown", null, null, null));
@@ -252,7 +279,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -266,6 +293,61 @@ class PersonServiceTest {
     }
 
     @Test
+    void createRejectsUnknownFamilyRoleAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        when(statusSeeder.seed(churchId)).thenReturn(6);
+        when(familyRoleSeeder.seed(churchId)).thenReturn(4);
+        arrangeFamily(churchId, familyId);
+        when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "guest"))
+                .thenReturn(Optional.of(status("guest", "Guest")));
+        when(familyRoleRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "unknown_role"))
+                .thenReturn(Optional.empty());
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                "unknown_role",
+                null,
+                null,
+                new PostPersonMembershipInfoDto("guest", null, null, null));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(InvalidFamilyRoleException.class)
+                .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
+                        .containsKey("familyRole"));
+
+        verify(familyRoleSeeder).seed(churchId);
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void createRejectsInactiveFamilyRoleAndPersistsNothing() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        when(statusSeeder.seed(churchId)).thenReturn(6);
+        when(familyRoleSeeder.seed(churchId)).thenReturn(4);
+        arrangeFamily(churchId, familyId);
+        when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "guest"))
+                .thenReturn(Optional.of(status("guest", "Guest")));
+        when(familyRoleRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "retired"))
+                .thenReturn(Optional.empty());
+        var dto = new PostPersonDto(
+                familyId,
+                new PostPersonNameDto(null, null, "Doe"),
+                "retired",
+                null,
+                null,
+                new PostPersonMembershipInfoDto("guest", null, null, null));
+
+        assertThatThrownBy(() -> service.create(dto, churchId))
+                .isInstanceOf(InvalidFamilyRoleException.class)
+                .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
+                        .containsKey("familyRole"));
+
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void createRejectsFutureDateOfBirthAndPersistsNothing() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
@@ -273,7 +355,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 LocalDate.now().plusDays(1),
                 null,
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -283,7 +365,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("dateOfBirth"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -295,7 +383,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", future, null, null));
@@ -305,7 +393,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.baptismDate"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -317,7 +411,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", null, future, null));
@@ -327,7 +421,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.membershipDate"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -339,7 +439,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("member", null, null, future));
@@ -349,7 +449,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("membershipInfo.friendDate"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -360,7 +466,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 new PostPersonContactInfoDto(null, null, null, null, Map.of("myspace", "jane.doe")),
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -370,7 +476,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -381,7 +493,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 new PostPersonContactInfoDto(null, null, null, null, Map.of("facebook", "   ")),
                 new PostPersonMembershipInfoDto("member", null, null, null));
@@ -391,7 +503,13 @@ class PersonServiceTest {
                 .satisfies(ex -> assertThat(((ValidationException) ex).getFieldErrors())
                         .containsKey("contactInfo.socialNetwork"));
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -403,7 +521,7 @@ class PersonServiceTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 future,
                 new PostPersonContactInfoDto(
                         null, null, null, null, Map.of("myspace", "jane.doe")),
@@ -422,7 +540,13 @@ class PersonServiceTest {
                     assertThat(validationException.getErrors()).hasSize(3);
                 });
 
-        verifyNoInteractions(statusSeeder, familyRepository, membershipStatusRepository, repository);
+        verifyNoInteractions(
+                statusSeeder,
+                familyRoleSeeder,
+                familyRepository,
+                membershipStatusRepository,
+                familyRoleRepository,
+                repository);
     }
 
     @Test
@@ -456,6 +580,7 @@ class PersonServiceTest {
         UUID personId = UUID.randomUUID();
         Person person = person(churchId, familyId, personId, "member");
         person.setFamily(family(churchId, familyId, "Doe Family"));
+        person.setFamilyRoleConfig(familyRole("wife"));
         person.setMembershipStatus(status("member", "Member"));
         when(repository.findByChurchIdAndId(churchId, personId)).thenReturn(Optional.of(person));
 
@@ -464,9 +589,32 @@ class PersonServiceTest {
         assertThat(result.id()).isEqualTo(personId);
         assertThat(result.familyId()).isEqualTo(familyId);
         assertThat(result.familyName()).isEqualTo("Doe Family");
+        assertThat(result.familyRole()).isEqualTo("wife");
+        assertThat(result.familyRoleLabel()).isEqualTo("Wife");
         assertThat(result.membershipInfo().statusCode()).isEqualTo("member");
         assertThat(result.membershipInfo().statusLabel()).isEqualTo("Member");
         verifyNoInteractions(familyRepository, membershipStatusRepository);
+    }
+
+    @Test
+    void getByIdResolvesInactiveFamilyRoleLabel() {
+        UUID churchId = UUID.randomUUID();
+        UUID familyId = UUID.randomUUID();
+        UUID personId = UUID.randomUUID();
+        Person person = person(churchId, familyId, personId, "member");
+        person.setFamily(family(churchId, familyId, "Doe Family"));
+        FamilyRole retired = familyRole("retired_role");
+        retired.setLabel("Retired Role");
+        retired.setActive(false);
+        person.setFamilyRole("retired_role");
+        person.setFamilyRoleConfig(retired);
+        person.setMembershipStatus(status("member", "Member"));
+        when(repository.findByChurchIdAndId(churchId, personId)).thenReturn(Optional.of(person));
+
+        var result = service.getById(personId, churchId);
+
+        assertThat(result.familyRole()).isEqualTo("retired_role");
+        assertThat(result.familyRoleLabel()).isEqualTo("Retired Role");
     }
 
     @Test
@@ -551,12 +699,14 @@ class PersonServiceTest {
         UUID smithFamilyId = UUID.randomUUID();
         Person jane = person(churchId, doeFamilyId, UUID.randomUUID(), "member");
         jane.setName(new PersonName("Jane", "Ann", "Doe"));
-        jane.setFamilyRole(FamilyRole.WIFE);
+        jane.setFamilyRole("wife");
+        jane.setFamilyRoleConfig(familyRole("wife"));
         jane.setFamily(family(churchId, doeFamilyId, "Doe Family"));
         jane.setMembershipStatus(status("member", "Member"));
         Person john = person(churchId, smithFamilyId, UUID.randomUUID(), "guest");
         john.setName(new PersonName("John", null, "Smith"));
-        john.setFamilyRole(FamilyRole.HUSBAND);
+        john.setFamilyRole("husband");
+        john.setFamilyRoleConfig(familyRole("husband"));
         john.setFamily(family(churchId, smithFamilyId, "Smith Family"));
         john.setMembershipStatus(status("guest", "Guest"));
 
@@ -579,10 +729,12 @@ class PersonServiceTest {
         assertThat(result.content().getFirst().familyName()).isEqualTo("Doe Family");
         assertThat(result.content().getFirst().name())
                 .isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
-        assertThat(result.content().getFirst().familyRole()).isEqualTo(FamilyRoleDto.WIFE);
+        assertThat(result.content().getFirst().familyRole()).isEqualTo("wife");
+        assertThat(result.content().getFirst().familyRoleLabel()).isEqualTo("Wife");
         assertThat(result.content().getFirst().membershipInfo().statusCode()).isEqualTo("member");
         assertThat(result.content().getFirst().membershipInfo().statusLabel()).isEqualTo("Member");
         assertThat(result.content().get(1).familyName()).isEqualTo("Smith Family");
+        assertThat(result.content().get(1).familyRoleLabel()).isEqualTo("Husband");
         assertThat(result.content().get(1).membershipInfo().statusLabel()).isEqualTo("Guest");
         assertThat(result.page()).isZero();
         assertThat(result.size()).isEqualTo(20);
@@ -605,6 +757,11 @@ class PersonServiceTest {
         UUID familyId = UUID.randomUUID();
         Person person = person(churchId, familyId, UUID.randomUUID(), "retired");
         person.setFamily(family(churchId, familyId, "Doe Family"));
+        FamilyRole retiredRole = familyRole("retired_role");
+        retiredRole.setLabel("Retired Role");
+        retiredRole.setActive(false);
+        person.setFamilyRole("retired_role");
+        person.setFamilyRoleConfig(retiredRole);
         MembershipStatus retired = status("retired", "Retired");
         retired.setActive(false);
         person.setMembershipStatus(retired);
@@ -620,6 +777,8 @@ class PersonServiceTest {
                 PageRequest.of(0, 20, Sort.by("name").ascending()),
                 churchId);
 
+        assertThat(result.content().getFirst().familyRole()).isEqualTo("retired_role");
+        assertThat(result.content().getFirst().familyRoleLabel()).isEqualTo("Retired Role");
         assertThat(result.content().getFirst().membershipInfo().statusLabel()).isEqualTo("Retired");
     }
 
@@ -679,9 +838,27 @@ class PersonServiceTest {
 
     private void arrangeSuccessfulLookups(UUID churchId, UUID familyId) {
         when(statusSeeder.seed(churchId)).thenReturn(6);
+        when(familyRoleSeeder.seed(churchId)).thenReturn(4);
         arrangeFamily(churchId, familyId);
         when(membershipStatusRepository.findByChurchIdAndCodeAndActiveTrue(churchId, "member"))
                 .thenReturn(Optional.of(status("member", "Member")));
+        when(familyRoleRepository.findByChurchIdAndCodeAndActiveTrue(eq(churchId), anyString()))
+                .thenAnswer(invocation -> Optional.of(
+                        familyRole(invocation.getArgument(1))));
+    }
+
+    private FamilyRole familyRole(String code) {
+        FamilyRole role = new FamilyRole();
+        role.setCode(code);
+        role.setLabel(switch (code) {
+            case "husband" -> "Husband";
+            case "wife" -> "Wife";
+            case "child" -> "Child";
+            default -> "Other";
+        });
+        role.setActive(true);
+        role.setSortOrder(0);
+        return role;
     }
 
     private void arrangeFamily(UUID churchId, UUID familyId) {
@@ -711,7 +888,7 @@ class PersonServiceTest {
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName("Jane", "Ann", "Doe"));
-        person.setFamilyRole(FamilyRole.WIFE);
+        person.setFamilyRole("wife");
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         return person;
     }
@@ -734,7 +911,7 @@ class PersonServiceTest {
         return new PostPersonDto(
                 familyId,
                 new PostPersonNameDto("Jane", "Ann", "Doe"),
-                FamilyRoleDto.WIFE,
+                "wife",
                 LocalDate.of(1985, 4, 12),
                 new PostPersonContactInfoDto(
                         "+1 555 0100", null, null, "jane.doe@example.com",
