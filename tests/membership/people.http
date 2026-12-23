@@ -1,5 +1,5 @@
 ###
-### Church CMS API - People Requests
+### Church CMS API - People and Family Role Requests
 ### Use with IntelliJ IDEA HTTP Client or VS Code REST Client extension
 ###
 
@@ -12,10 +12,14 @@
 ### The realm's default user has no ADMIN role; any authenticated user may create a person.
 @username = john.doe
 @password = 12345
+### Creating a family role requires the ADMIN role for the same church.
+### Replace with an ADMIN user in the caller's church if your realm differs.
+@admin_username = admin
+@admin_password = admin
 
 ### ===== AUTHENTICATION =====
 
-### 1. Get Access Token from Keycloak
+### 1. Get Access Token for family and person requests
 ### The church is taken from the JWT organization_id claim; no specific role is required.
 # @name getToken
 POST {{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token
@@ -29,6 +33,20 @@ grant_type=password
 &scope=email
 
 > {% client.global.set("access_token", response.body.access_token); %}
+
+### 1b. Get Access Token with ADMIN role for family-role creation
+# @name getAdminToken
+POST {{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password
+&client_id={{client_id}}
+&client_secret={{client_secret}}
+&username={{admin_username}}
+&password={{admin_password}}
+&scope=email
+
+> {% client.global.set("admin_token", response.body.access_token); %}
 
 ### ===== PREREQUISITE: CREATE A FAMILY =====
 
@@ -45,16 +63,69 @@ Authorization: Bearer {{access_token}}
 
 > {% client.global.set("family_id", response.body.id); %}
 
+### ===== FAMILY ROLES =====
+
+### 3. Create a custom family role (Should return 201; requires ADMIN)
+### churchId is taken from the JWT organization_id claim; a churchId in the body is ignored.
+# @name createFamilyRole
+POST {{api_url}}/membership/family-roles
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "code": "guardian",
+  "label": "Guardian",
+  "sortOrder": 40
+}
+
+> {% client.global.set("family_role_id", response.body.id); client.global.set("custom_family_role", response.body.code); %}
+
+### 4. List all family roles for the caller's church (Should return 200)
+### Ordered by sortOrder ascending and includes inactive roles.
+GET {{api_url}}/membership/family-roles
+Authorization: Bearer {{access_token}}
+
+### 5. Get the custom family role by ID (Should return 200)
+GET {{api_url}}/membership/family-roles/{{family_role_id}}
+Authorization: Bearer {{access_token}}
+
+### 6. Get a missing family role (Should return 404)
+GET {{api_url}}/membership/family-roles/00000000-0000-0000-0000-000000000000
+Authorization: Bearer {{access_token}}
+
 ### ===== CREATE PEOPLE =====
 
-### 3. Create a person with only the required fields (Should return 201)
-### dateOfBirth, contactInfo, and membership dates are omitted.
-# @name createPersonRequired
-POST {{api_url}}/membership/families/{{family_id}}/people
+### 7. Create a person using the custom family role code (Should return 201)
+### familyId selects the family; familyRole must be an active role code for the JWT's church.
+### familyName, familyRoleLabel, and membershipInfo.statusLabel are resolved by the server.
+# @name createPersonWithCustomRole
+POST {{api_url}}/membership/people
 Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
+  "familyId": "{{family_id}}",
+  "name": {
+    "firstName": "Alex",
+    "lastName": "Rivera"
+  },
+  "familyRole": "guardian",
+  "membershipInfo": {
+    "statusCode": "guest"
+  }
+}
+
+> {% client.global.set("person_id", response.body.id); %}
+
+### 8. Create a person with only the required fields (Should return 201)
+### dateOfBirth, contactInfo, and membership dates are omitted.
+# @name createPersonRequired
+POST {{api_url}}/membership/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "familyId": "{{family_id}}",
   "name": {
     "lastName": "Doe"
   },
@@ -64,14 +135,15 @@ Authorization: Bearer {{access_token}}
   }
 }
 
-### 4. Create a person with all supported fields (Should return 201)
-### familyName and statusLabel are resolved by the server; audit fields are populated.
+### 9. Create a person with all supported fields (Should return 201)
+### Audit fields are populated by the server.
 # @name createPersonFull
-POST {{api_url}}/membership/families/{{family_id}}/people
+POST {{api_url}}/membership/people
 Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
+  "familyId": "{{family_id}}",
   "name": {
     "firstName": "Jane",
     "middleName": "Ann",
@@ -97,155 +169,79 @@ Authorization: Bearer {{access_token}}
   }
 }
 
-> {% client.global.set("person_id", response.body.id); %}
+> {% client.global.set("full_person_id", response.body.id); %}
 
-### 5. Blank optional values are normalized (Should return 201)
-### firstName/lastName are trimmed, middleName and contact fields become null,
-### statusCode is trimmed to "guest", and the empty socialNetwork stores no entries.
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
+### ===== READ PEOPLE =====
+
+### 10. Get a person by ID (Should return 200)
+GET {{api_url}}/membership/people/{{person_id}}
 Authorization: Bearer {{access_token}}
 
-{
-  "name": {
-    "firstName": "  John  ",
-    "middleName": "   ",
-    "lastName": "  Smith  "
-  },
-  "familyRole": "husband",
-  "contactInfo": {
-    "cellPhone": "   ",
-    "homePhone": "",
-    "workPhone": " ",
-    "email": "   ",
-    "socialNetwork": {}
-  },
-  "membershipInfo": {
-    "statusCode": " guest "
-  }
-}
-
-### 6. Request churchId is ignored (Should return 201 for the JWT's church)
-### Change the churchId below to any other UUID; the response churchId stays the caller's.
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
+### 11. Search people using the custom family role filter (Should return 200)
+### Use one-based page/pageSize; default sort is oldest update first unless sort is supplied.
+GET {{api_url}}/membership/people?familyRole={{custom_family_role}}&page=1&pageSize=20&sort=name,asc
 Authorization: Bearer {{access_token}}
 
-{
-  "churchId": "00000000-0000-0000-0000-000000000000",
-  "name": {
-    "lastName": "Ignored Church"
-  },
-  "familyRole": "child",
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 7. Store every supported social network (Should return 201)
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
+### 12. Search with an unknown family role (Should return 200 with an empty page)
+GET {{api_url}}/membership/people?familyRole=unknown_role
 Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "firstName": "Alex",
-    "lastName": "Rivera"
-  },
-  "familyRole": "other",
-  "contactInfo": {
-    "socialNetwork": {
-      "facebook": "alex.rivera",
-      "x": "alexrivera",
-      "linkedin": "alex-rivera",
-      "instagram": "alexrivera"
-    }
-  },
-  "membershipInfo": {
-    "statusCode": "regular_attender"
-  }
-}
 
 ### ===== ERROR SCENARIOS =====
 
-### 8. Unauthenticated request (Should return 401)
-POST {{api_url}}/membership/families/{{family_id}}/people
+### 13. Create a family role without ADMIN role (Should return 403)
+POST {{api_url}}/membership/family-roles
 Content-Type: application/json
+Authorization: Bearer {{access_token}}
 
 {
+  "code": "mentor",
+  "label": "Mentor",
+  "sortOrder": 50
+}
+
+### 14. Create a family role with an invalid code (Should return 400 with fieldErrors.code)
+POST {{api_url}}/membership/family-roles
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "code": "Guardian",
+  "label": "Guardian"
+}
+
+### 15. Duplicate family role code in the same church (Should return 409 with conflictType=code)
+POST {{api_url}}/membership/family-roles
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "code": "guardian",
+  "label": "Duplicate Guardian"
+}
+
+### 16. Create a person with an unknown family role (Should return 400 with fieldErrors.familyRole)
+POST {{api_url}}/membership/people
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "familyId": "{{family_id}}",
   "name": {
     "lastName": "Doe"
   },
-  "familyRole": "other",
+  "familyRole": "unknown_role",
   "membershipInfo": {
     "statusCode": "guest"
   }
 }
 
-### 9. Missing family path identifier (Should return 404)
-### No route is exposed at /membership/families/people.
-POST {{api_url}}/membership/families/people
+### 17. Create a person with a non-lowercase family role (Should return 400 with fieldErrors.familyRole)
+POST {{api_url}}/membership/people
 Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 10. Nonexistent family (Should return 404)
-POST {{api_url}}/membership/families/00000000-0000-0000-0000-000000000001/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 11. Missing name (Should return 400 with fieldErrors.name)
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 12. Blank last name (Should return 400 with fieldErrors['name.lastName'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "   "
-  },
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 13. Invalid family role (Should return 400 with fieldErrors.familyRole)
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
+  "familyId": "{{family_id}}",
   "name": {
     "lastName": "Doe"
   },
@@ -255,171 +251,53 @@ Authorization: Bearer {{access_token}}
   }
 }
 
-### 14. Future date of birth (Should return 400 with fieldErrors.dateOfBirth)
-POST {{api_url}}/membership/families/{{family_id}}/people
+### 18. Create a person in a missing or cross-church family (Should return 404)
+POST {{api_url}}/membership/people
 Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
+  "familyId": "00000000-0000-0000-0000-000000000001",
   "name": {
     "lastName": "Doe"
   },
   "familyRole": "other",
-  "dateOfBirth": "2999-01-01",
   "membershipInfo": {
     "statusCode": "guest"
   }
 }
 
-### 15. Future baptism date (Should return 400 with fieldErrors['membershipInfo.baptismDate'])
-POST {{api_url}}/membership/families/{{family_id}}/people
+### 19. Create a person without authentication (Should return 401)
+POST {{api_url}}/membership/people
 Content-Type: application/json
-Authorization: Bearer {{access_token}}
 
 {
+  "familyId": "{{family_id}}",
   "name": {
     "lastName": "Doe"
   },
   "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "guest",
-    "baptismDate": "2999-01-01"
-  }
-}
-
-### 16. Malformed date (Should return 400 with fieldErrors.dateOfBirth)
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "dateOfBirth": "12/04/1985",
   "membershipInfo": {
     "statusCode": "guest"
   }
 }
 
-### 17. Invalid email (Should return 400 with fieldErrors['contactInfo.email'])
-POST {{api_url}}/membership/families/{{family_id}}/people
+### 20. Missing name (Should return 400 with fieldErrors.name)
+POST {{api_url}}/membership/people
 Content-Type: application/json
 Authorization: Bearer {{access_token}}
 
 {
-  "name": {
-    "lastName": "Doe"
-  },
+  "familyId": "{{family_id}}",
   "familyRole": "other",
-  "contactInfo": {
-    "email": "not-an-email"
-  },
   "membershipInfo": {
     "statusCode": "guest"
   }
 }
-
-### 18. Too-short phone (Should return 400 with fieldErrors['contactInfo.cellPhone'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "contactInfo": {
-    "cellPhone": "12"
-  },
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 19. Unknown membership status (Should return 400 with fieldErrors['membershipInfo.statusCode'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "unknown_status"
-  }
-}
-
-### 20. Blank membership status (Should return 400 with fieldErrors['membershipInfo.statusCode'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "membershipInfo": {
-    "statusCode": "   "
-  }
-}
-
-### 21. Unknown social network code (Should return 400 with fieldErrors['contactInfo.socialNetwork'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "contactInfo": {
-    "socialNetwork": {
-      "myspace": "jane.doe"
-    }
-  },
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### 22. Blank social network handle (Should return 400 with fieldErrors['contactInfo.socialNetwork'])
-POST {{api_url}}/membership/families/{{family_id}}/people
-Content-Type: application/json
-Authorization: Bearer {{access_token}}
-
-{
-  "name": {
-    "lastName": "Doe"
-  },
-  "familyRole": "other",
-  "contactInfo": {
-    "socialNetwork": {
-      "facebook": "   "
-    }
-  },
-  "membershipInfo": {
-    "statusCode": "guest"
-  }
-}
-
-### ===== NO READ ENDPOINT =====
-
-### 23. Only POST /membership/families/{familyId}/people is exposed
-### GET /people/{id} returns 404 (not 403) and never returns person data.
-GET {{api_url}}/people/{{person_id}}
-Authorization: Bearer {{access_token}}
 
 ### ===== TENANT ISOLATION =====
 
 ### To verify a family from another church is hidden, obtain a token whose
-### organization_id claim belongs to a different church, then repeat request #4
-### with that church's family UUID in the path. The API returns 404 and does not
+### organization_id claim belongs to a different church, then repeat request #7
+### with that church's family UUID in familyId. The API returns 404 and does not
 ### create the person.
-###

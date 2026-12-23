@@ -12,6 +12,9 @@ import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.people.errors.*;
 import org.churchcrm.churchcrmapi.membership.internal.people.resolvers.PersonSortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRole;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRoleRepository;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRoleSeeder;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusRepository;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatusSeeder;
@@ -37,6 +40,8 @@ public class PersonService {
     private final FamilyRepository familyRepository;
     private final MembershipStatusRepository membershipStatusRepository;
     private final MembershipStatusSeeder statusSeeder;
+    private final FamilyRoleRepository familyRoleRepository;
+    private final FamilyRoleSeeder familyRoleSeeder;
     private final PersonMapper mapper;
     private final PersonSortResolver personSortResolver;
     private final List<ValidationRule<PostPersonDto>> validationRules;
@@ -54,6 +59,7 @@ public class PersonService {
         ValidationRuleResolver.validateAggregated(dto, validationRules);
 
         statusSeeder.seed(churchId);
+        familyRoleSeeder.seed(churchId);
 
         Family family = familyRepository.findByChurchIdAndId(churchId, dto.familyId())
                 .orElseThrow(() -> new FamilyNotFoundException(dto.familyId()));
@@ -63,9 +69,14 @@ public class PersonService {
                 .findByChurchIdAndCodeAndActiveTrue(churchId, statusCode)
                 .orElseThrow(InvalidMembershipStatusException::new);
 
+        FamilyRole familyRole = familyRoleRepository
+                .findByChurchIdAndCodeAndActiveTrue(churchId, dto.familyRole())
+                .orElseThrow(InvalidFamilyRoleException::new);
+
         Person entity = mapper.toEntity(dto);
         entity.setChurchId(churchId);
         entity.setFamily(family);
+        entity.setFamilyRoleConfig(familyRole);
         entity.setMembershipStatus(status);
 
         Person saved = repository.saveAndFlush(entity);

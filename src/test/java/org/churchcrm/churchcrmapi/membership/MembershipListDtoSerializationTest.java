@@ -44,7 +44,8 @@ class MembershipListDtoSerializationTest {
                 new PersonNameDto("Jane", "Ann", "Doe"),
                 UUID.randomUUID(),
                 "Doe Family",
-                FamilyRoleDto.WIFE,
+                "wife",
+                "Wife",
                 LocalDate.of(1985, 4, 12),
                 new PersonListMembershipInfoDto("member", "Member"));
 
@@ -55,6 +56,7 @@ class MembershipListDtoSerializationTest {
                 .contains("\"familyId\"")
                 .contains("\"familyName\"")
                 .contains("\"familyRole\"")
+                .contains("\"familyRoleLabel\"")
                 .contains("\"dateOfBirth\"")
                 .contains("\"membershipInfo\"")
                 .contains("\"statusCode\"")

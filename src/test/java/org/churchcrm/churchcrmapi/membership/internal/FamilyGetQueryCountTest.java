@@ -3,10 +3,10 @@ package org.churchcrm.churchcrmapi.membership.internal;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
+import org.churchcrm.churchcrmapi.membership.PersonDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyRepository;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyService;
-import org.churchcrm.churchcrmapi.membership.internal.people.FamilyRole;
 import org.churchcrm.churchcrmapi.membership.internal.people.Person;
 import org.churchcrm.churchcrmapi.membership.internal.people.PersonMembershipInfo;
 import org.churchcrm.churchcrmapi.membership.internal.people.PersonName;
@@ -18,6 +18,7 @@ import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,19 +46,24 @@ class FamilyGetQueryCountTest {
     private MembershipStatusRepository membershipStatusRepository;
 
     @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
     private EntityManagerFactory entityManagerFactory;
 
     @Autowired
     private EntityManager entityManager;
 
     @Test
-    void getByIdLoadsFamilyRosterAndStatusLabelsInOneQuery() {
+    void getByIdLoadsFamilyAndOrderedRosterWithLabelsInTwoQueries() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = createFamily(churchId, "Doe Family");
-        createStatus(churchId, "member", "Member");
-        createStatus(churchId, "guest", "Guest");
-        createPerson(churchId, familyId, "John", "Doe", "husband", "member");
-        createPerson(churchId, familyId, "Jane", "Doe", "wife", "guest");
+        createStatus(churchId, "member", "Member", true);
+        createStatus(churchId, "guest", "Guest", false);
+        createRole(churchId, "guide", "Guide", 5, true);
+        createRole(churchId, "elder", "Elder", 1, false);
+        createPerson(churchId, familyId, "John", "Doe", "guide", "member");
+        createPerson(churchId, familyId, "Jane", "Doe", "elder", "guest");
         entityManager.clear();
 
         Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
@@ -67,9 +73,13 @@ class FamilyGetQueryCountTest {
         FamilyDto family = service.getById(familyId, churchId);
 
         assertThat(family.people()).hasSize(2);
+        assertThat(family.people()).extracting(PersonDto::familyRole)
+                .containsExactly("elder", "guide");
+        assertThat(family.people()).extracting(PersonDto::familyRoleLabel)
+                .containsExactly("Elder", "Guide");
         assertThat(family.people()).extracting(person -> person.membershipInfo().statusLabel())
-                .containsExactly("Member", "Guest");
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(1);
+                .containsExactly("Guest", "Member");
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(2);
     }
 
     private UUID createFamily(UUID churchId, String name) {
@@ -79,15 +89,24 @@ class FamilyGetQueryCountTest {
         return familyRepository.saveAndFlush(family).getId();
     }
 
-    private void createStatus(UUID churchId, String code, String label) {
+    private void createStatus(UUID churchId, String code, String label, boolean active) {
         MembershipStatus status = new MembershipStatus();
         status.setChurchId(churchId);
         status.setCode(code);
         status.setLabel(label);
         status.setSortOrder(0);
         status.setIsDefault(false);
-        status.setActive(true);
+        status.setActive(active);
         membershipStatusRepository.saveAndFlush(status);
+    }
+
+    private void createRole(
+            UUID churchId, String code, String label, int sortOrder, boolean active) {
+        jdbcTemplate.update("""
+                INSERT INTO membership.family_roles
+                    (id, church_id, code, label, sort_order, active)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """, UUID.randomUUID(), churchId, code, label, sortOrder, active);
     }
 
     private void createPerson(
@@ -101,7 +120,7 @@ class FamilyGetQueryCountTest {
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName(firstName, null, lastName));
-        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setFamilyRole(familyRole);
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         personRepository.saveAndFlush(person);
     }

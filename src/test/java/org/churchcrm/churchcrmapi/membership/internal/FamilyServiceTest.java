@@ -9,6 +9,7 @@ import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConf
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyNameConflictResolver;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyRosterSort;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
@@ -51,6 +52,9 @@ class FamilyServiceTest {
     @Mock
     private FamilyRepository repository;
 
+    @Mock
+    private PersonRepository personRepository;
+
     @Spy
     private PersonMapper personMapper = new PersonMapperImpl();
 
@@ -66,6 +70,7 @@ class FamilyServiceTest {
     void setUp() {
         service = new FamilyService(
                 repository,
+                personRepository,
                 mapper,
                 familySortResolver,
                 List.of(new FamilyNameConflictResolver()));
@@ -188,11 +193,11 @@ class FamilyServiceTest {
     }
 
     @Test
-    void getByIdReturnsFamilyWithRosterOrderedByRoleThenName() {
+    void getByIdLoadsFamilyAndRosterInChurchScope() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
         Family family = family(churchId, familyId, "Doe Family");
-        when(repository.findWithRosterByChurchIdAndId(churchId, familyId))
+        when(repository.findByChurchIdAndId(churchId, familyId))
                 .thenReturn(Optional.of(family));
 
         UUID husbandId = UUID.randomUUID();
@@ -216,25 +221,32 @@ class FamilyServiceTest {
         wife.setMembershipStatus(status("guest", "Guest"));
         husband.setMembershipStatus(status("member", "Member"));
         childAmy.setMembershipStatus(status("member", "Member"));
-        family.setPeople(List.of(other, childZoe, wife, husband, childAmy));
+        List<Person> roster = List.of(other, childZoe, wife, husband, childAmy);
+        when(personRepository.findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER))
+                .thenReturn(roster);
 
         var result = service.getById(familyId, churchId);
 
         assertThat(result.id()).isEqualTo(familyId);
         assertThat(result.people()).extracting(PersonDto::id)
-                .containsExactly(husbandId, wifeId, childAmyId, childZoeId, otherId);
+                .containsExactly(otherId, childZoeId, wifeId, husbandId, childAmyId);
         assertThat(result.people()).extracting(PersonDto::familyName)
                 .containsOnly("Doe Family");
         assertThat(result.people()).extracting(person -> person.membershipInfo().statusLabel())
-                .containsExactly("Member", "Guest", "Member", "Member", null);
+                .containsExactly(null, "Member", "Guest", "Member", "Member");
+        verify(repository).findByChurchIdAndId(churchId, familyId);
+        verify(personRepository).findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER);
+        verifyNoMoreInteractions(repository, personRepository);
     }
 
     @Test
     void getByIdReturnsEmptyRosterForFamilyWithoutPeople() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findWithRosterByChurchIdAndId(churchId, familyId))
+        when(repository.findByChurchIdAndId(churchId, familyId))
                 .thenReturn(Optional.of(family(churchId, familyId, "Doe Family")));
+        when(personRepository.findByChurchIdAndFamilyId(churchId, familyId, FamilyRosterSort.ORDER))
+                .thenReturn(List.of());
 
         var result = service.getById(familyId, churchId);
 
@@ -245,20 +257,22 @@ class FamilyServiceTest {
     void getByIdReturnsNotFoundForMissingFamily() {
         UUID churchId = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findWithRosterByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
+        when(repository.findByChurchIdAndId(churchId, familyId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getById(familyId, churchId))
                 .isInstanceOf(FamilyNotFoundException.class);
+        verifyNoInteractions(personRepository);
     }
 
     @Test
     void getByIdReturnsNotFoundForFamilyInAnotherChurch() {
         UUID churchX = UUID.randomUUID();
         UUID familyId = UUID.randomUUID();
-        when(repository.findWithRosterByChurchIdAndId(churchX, familyId)).thenReturn(Optional.empty());
+        when(repository.findByChurchIdAndId(churchX, familyId)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.getById(familyId, churchX))
                 .isInstanceOf(FamilyNotFoundException.class);
+        verifyNoInteractions(personRepository);
     }
 
     @Test
@@ -371,7 +385,7 @@ class FamilyServiceTest {
         person.setChurchId(churchId);
         person.setFamilyId(familyId);
         person.setName(new PersonName(firstName, null, lastName));
-        person.setFamilyRole(FamilyRole.fromCode(familyRole));
+        person.setFamilyRole(familyRole);
         person.setMembershipInfo(new PersonMembershipInfo(statusCode, null, null, null));
         return person;
     }

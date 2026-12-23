@@ -1,6 +1,5 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
@@ -96,7 +95,7 @@ class PersonStatusAvailabilityModuleTest {
         return new PostPersonDto(
                 familyId,
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto(statusCode, null, null, null));

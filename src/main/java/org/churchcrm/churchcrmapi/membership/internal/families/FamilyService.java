@@ -13,7 +13,10 @@ import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConflictException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyRosterSort;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
+import org.churchcrm.churchcrmapi.membership.internal.people.Person;
+import org.churchcrm.churchcrmapi.membership.internal.people.PersonRepository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,7 @@ import java.util.UUID;
 public class FamilyService {
 
     private final FamilyRepository repository;
+    private final PersonRepository personRepository;
     private final FamilyMapper mapper;
     private final FamilySortResolver familySortResolver;
     private final List<ConstraintViolationResolver<PostFamilyDto>> conflictResolvers;
@@ -58,18 +62,23 @@ public class FamilyService {
 
         log.info("Created Family: id={}, church={}", saved.getId(), churchId);
 
-        return mapper.toDto(saved);
+        return mapper.toDto(saved, List.of());
     }
 
     /**
      * Gets a family by id scoped to the caller's church, including its roster.
+     * The family and its SQL-ordered roster are loaded in two church-scoped queries.
      * Returns 404 when the family does not exist or belongs to another church.
      */
     public FamilyDto getById(UUID id, UUID churchId) {
-        Family family = repository.findWithRosterByChurchIdAndId(churchId, id)
+        Family family = repository.findByChurchIdAndId(churchId, id)
                 .orElseThrow(() -> new FamilyNotFoundException(id));
+        List<Person> roster = personRepository.findByChurchIdAndFamilyId(
+                churchId,
+                family.getId(),
+                FamilyRosterSort.ORDER);
 
-        return mapper.toDto(family);
+        return mapper.toDto(family, roster);
     }
 
     /**

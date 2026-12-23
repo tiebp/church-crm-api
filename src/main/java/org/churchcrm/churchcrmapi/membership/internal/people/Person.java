@@ -1,7 +1,6 @@
 package org.churchcrm.churchcrmapi.membership.internal.people;
 
 import jakarta.persistence.Column;
-import jakarta.persistence.Convert;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
@@ -20,6 +19,7 @@ import lombok.Setter;
 import lombok.ToString;
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRole;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -43,7 +43,7 @@ import java.util.UUID;
 @Setter
 @NoArgsConstructor
 @AllArgsConstructor
-@ToString(exclude = {"family", "membershipStatus"})
+@ToString(exclude = {"family", "membershipStatus", "familyRoleConfig"})
 public class Person {
 
     @Id
@@ -63,9 +63,17 @@ public class Person {
     @Embedded
     private PersonName name;
 
-    @Convert(converter = FamilyRoleAttributeConverter.class)
-    @Column(name = "family_role", nullable = false, length = 20)
-    private FamilyRole familyRole;
+    @Column(name = "family_role", nullable = false, length = 50)
+    private String familyRole;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumns({
+            @JoinColumn(name = "church_id", referencedColumnName = "church_id",
+                    insertable = false, updatable = false),
+            @JoinColumn(name = "family_role", referencedColumnName = "code",
+                    insertable = false, updatable = false)
+    })
+    private FamilyRole familyRoleConfig;
 
     @Column(name = "date_of_birth")
     private LocalDate dateOfBirth;

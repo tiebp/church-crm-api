@@ -1,7 +1,6 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
-import org.churchcrm.churchcrmapi.membership.FamilyRoleDto;
 import org.churchcrm.churchcrmapi.membership.PersonContactInfoDto;
 import org.churchcrm.churchcrmapi.membership.PersonNameDto;
 import org.churchcrm.churchcrmapi.membership.PersonListMembershipInfoDto;
@@ -11,6 +10,7 @@ import org.churchcrm.churchcrmapi.membership.PostPersonMembershipInfoDto;
 import org.churchcrm.churchcrmapi.membership.PostPersonNameDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.Family;
 import org.churchcrm.churchcrmapi.membership.internal.people.*;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRole;
 import org.churchcrm.churchcrmapi.membership.internal.statuses.MembershipStatus;
 import org.junit.jupiter.api.Test;
 
@@ -35,7 +35,8 @@ class PersonMapperTest {
         entity.setFamily(family("Doe Family"));
         entity.setMembershipStatus(status("member", "Member"));
         entity.setName(new PersonName("Jane", "Ann", "Doe"));
-        entity.setFamilyRole(FamilyRole.WIFE);
+        entity.setFamilyRole("wife");
+        entity.setFamilyRoleConfig(role("wife", "Wife"));
         entity.setDateOfBirth(LocalDate.of(1985, 4, 12));
         entity.setContactInfo(new PersonContactInfo(
                 "+1 555 0100", "+1 555 0101", "+1 555 0102", "jane.doe@example.com",
@@ -62,7 +63,8 @@ class PersonMapperTest {
         assertThat(dto.familyId()).isEqualTo(entity.getFamilyId());
         assertThat(dto.familyName()).isEqualTo("Doe Family");
         assertThat(dto.name()).isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
-        assertThat(dto.familyRole()).isEqualTo(FamilyRoleDto.WIFE);
+        assertThat(dto.familyRole()).isEqualTo("wife");
+        assertThat(dto.familyRoleLabel()).isEqualTo("Wife");
         assertThat(dto.dateOfBirth()).isEqualTo(LocalDate.of(1985, 4, 12));
         assertThat(dto.contactInfo()).isEqualTo(new PersonContactInfoDto(
                 "+1 555 0100", "+1 555 0101", "+1 555 0102", "jane.doe@example.com",
@@ -119,7 +121,8 @@ class PersonMapperTest {
         entity.setFamily(family("Doe Family"));
         entity.setMembershipStatus(status("member", "Member"));
         entity.setName(new PersonName("Jane", "Ann", "Doe"));
-        entity.setFamilyRole(FamilyRole.WIFE);
+        entity.setFamilyRole("wife");
+        entity.setFamilyRoleConfig(role("wife", "Wife"));
         entity.setDateOfBirth(LocalDate.of(1985, 4, 12));
         entity.setContactInfo(new PersonContactInfo(
                 "+1 555 0100", null, null, "jane.doe@example.com", Map.of("facebook", "jane.doe")));
@@ -135,7 +138,8 @@ class PersonMapperTest {
         assertThat(dto.name()).isEqualTo(new PersonNameDto("Jane", "Ann", "Doe"));
         assertThat(dto.familyId()).isEqualTo(entity.getFamilyId());
         assertThat(dto.familyName()).isEqualTo("Doe Family");
-        assertThat(dto.familyRole()).isEqualTo(FamilyRoleDto.WIFE);
+        assertThat(dto.familyRole()).isEqualTo("wife");
+        assertThat(dto.familyRoleLabel()).isEqualTo("Wife");
         assertThat(dto.dateOfBirth()).isEqualTo(LocalDate.of(1985, 4, 12));
         assertThat(dto.membershipInfo()).isEqualTo(
                 new PersonListMembershipInfoDto("member", "Member"));
@@ -153,18 +157,18 @@ class PersonMapperTest {
     }
 
     @Test
-    void toDtoListSortsByRosterOrder() {
+    void toDtoListPreservesGivenOrder() {
         var family = family("Doe Family");
-        var other = person(family, FamilyRole.OTHER, "Bob", "Smith");
-        var child = person(family, FamilyRole.CHILD, "Zoe", "Zed");
-        var childAmy = person(family, FamilyRole.CHILD, "Amy", "Doe");
-        var wife = person(family, FamilyRole.WIFE, "Jane", "Doe");
-        var husband = person(family, FamilyRole.HUSBAND, "John", "Doe");
+        var other = person(family, "other", "Bob", "Smith");
+        var child = person(family, "child", "Zoe", "Zed");
+        var childAmy = person(family, "child", "Amy", "Doe");
+        var wife = person(family, "wife", "Jane", "Doe");
+        var husband = person(family, "husband", "John", "Doe");
 
         var dtos = mapper.toDtoList(List.of(other, child, wife, husband, childAmy));
 
         assertThat(dtos).extracting(dto -> dto.name().firstName())
-                .containsExactly("John", "Jane", "Amy", "Zoe", "Bob");
+                .containsExactly("Bob", "Zoe", "Jane", "John", "Amy");
     }
 
     @Test
@@ -173,7 +177,7 @@ class PersonMapperTest {
         var dto = new PostPersonDto(
                 familyId,
                 new PostPersonNameDto("Jane", "Ann", "Doe"),
-                FamilyRoleDto.WIFE,
+                "wife",
                 LocalDate.of(1985, 4, 12),
                 new PostPersonContactInfoDto(
                         "+1 555 0100", "+1 555 0101", "+1 555 0102", "jane.doe@example.com",
@@ -190,7 +194,8 @@ class PersonMapperTest {
         assertThat(entity.getChurchId()).isNull();
         assertThat(entity.getFamilyId()).isEqualTo(familyId);
         assertThat(entity.getName()).isEqualTo(new PersonName("Jane", "Ann", "Doe"));
-        assertThat(entity.getFamilyRole()).isEqualTo(FamilyRole.WIFE);
+        assertThat(entity.getFamilyRole()).isEqualTo("wife");
+        assertThat(entity.getFamilyRoleConfig()).isNull();
         assertThat(entity.getDateOfBirth()).isEqualTo(LocalDate.of(1985, 4, 12));
         assertThat(entity.getContactInfo()).isEqualTo(new PersonContactInfo(
                 "+1 555 0100", "+1 555 0101", "+1 555 0102", "jane.doe@example.com",
@@ -210,7 +215,7 @@ class PersonMapperTest {
         var dto = new PostPersonDto(
                 UUID.randomUUID(),
                 new PostPersonNameDto(null, null, "Doe"),
-                FamilyRoleDto.OTHER,
+                "other",
                 null,
                 null,
                 new PostPersonMembershipInfoDto("guest", null, null, null));
@@ -233,13 +238,27 @@ class PersonMapperTest {
         return status;
     }
 
-    private Person person(Family family, FamilyRole role, String firstName, String lastName) {
+    private FamilyRole role(String code, String label) {
+        var role = new FamilyRole();
+        role.setCode(code);
+        role.setLabel(label);
+        role.setActive(true);
+        return role;
+    }
+
+    private Person person(Family family, String role, String firstName, String lastName) {
         Person person = new Person();
         person.setId(UUID.randomUUID());
         person.setFamilyId(family.getId());
         person.setFamily(family);
         person.setName(new PersonName(firstName, null, lastName));
         person.setFamilyRole(role);
+        person.setFamilyRoleConfig(role(role, switch (role) {
+            case "husband" -> "Husband";
+            case "wife" -> "Wife";
+            case "child" -> "Child";
+            default -> "Other";
+        }));
         person.setMembershipInfo(new PersonMembershipInfo("member", null, null, null));
         return person;
     }

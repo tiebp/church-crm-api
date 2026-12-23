@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import net.datafaker.Faker;
 import org.churchcrm.churchcrmapi.identity.UserDto;
 import org.churchcrm.churchcrmapi.identity.internal.IUserService;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRole;
+import org.churchcrm.churchcrmapi.membership.internal.roles.FamilyRoleRepository;
 import org.churchcrm.churchcrmapi.organization.AddressDto;
 import org.churchcrm.churchcrmapi.organization.ChurchDto;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
@@ -19,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -38,6 +41,9 @@ class ChurchCreationIntegrationTest {
 
     @Autowired
     private IUserService userService;
+
+    @Autowired
+    private FamilyRoleRepository familyRoleRepository;
 
     private final ObjectMapper objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
 
@@ -151,6 +157,34 @@ class ChurchCreationIntegrationTest {
         assertThat(adminUser.churchId()).isEqualTo(createdChurch.id());
     }
 
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void createChurch_ShouldSeedDefaultFamilyRoles_WhenChurchCreated() throws Exception {
+        var faker = new Faker();
+        var hostName = "roles-" + UUID.randomUUID().toString().substring(0, 8) + ".church";
+        var username = faker.internet().emailAddress();
+        var dto = new CreateChurchDto("Family Role Church", hostName, username, username, "Admin User", null);
+
+        var response = mockMvc.perform(post("/churches")
+                        .contentType("application/json")
+                        .content(objectMapper.writeValueAsString(dto)))
+                .andExpect(status().isCreated())
+                .andReturn();
+
+        ChurchDto createdChurch = objectMapper.readValue(
+                response.getResponse().getContentAsString(), ChurchDto.class);
+        List<FamilyRole> roles = awaitFamilyRoles(createdChurch.id());
+
+        assertThat(roles).hasSize(4);
+        assertThat(roles).extracting(FamilyRole::getCode)
+                .containsExactly("husband", "wife", "child", "other");
+        assertThat(roles).extracting(FamilyRole::getLabel)
+                .containsExactly("Husband", "Wife", "Child", "Other");
+        assertThat(roles).extracting(FamilyRole::getSortOrder)
+                .containsExactly(0, 1, 2, 3);
+        assertThat(roles).allMatch(FamilyRole::getActive);
+    }
+
     private UserDto awaitUser(String email) throws InterruptedException {
         for (int attempt = 0; attempt < 50; attempt++) {
             var user = userService.getByEmail(email);
@@ -160,5 +194,16 @@ class ChurchCreationIntegrationTest {
             Thread.sleep(200);
         }
         return null;
+    }
+
+    private List<FamilyRole> awaitFamilyRoles(UUID churchId) throws InterruptedException {
+        for (int attempt = 0; attempt < 50; attempt++) {
+            var roles = familyRoleRepository.findByChurchIdOrderBySortOrderAsc(churchId);
+            if (roles.size() == 4) {
+                return roles;
+            }
+            Thread.sleep(200);
+        }
+        return familyRoleRepository.findByChurchIdOrderBySortOrderAsc(churchId);
     }
 }
