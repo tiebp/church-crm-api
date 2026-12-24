@@ -870,6 +870,7 @@ class PersonServiceTest {
         Family family = new Family();
         family.setId(familyId);
         family.setChurchId(churchId);
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return family;
     }

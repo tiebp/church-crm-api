@@ -126,6 +126,76 @@ GET {{api_url}}/churches/61152542-52c1-4ec5-93a4-7d48fe26234c
 GET {{api_url}}/churches/61152542-52c1-4ec5-93a4-7d48fe26234c
 Authorization: Bearer invalid.token.here
 
+### ===== CONGREGATION ENDPOINTS =====
+
+### 4f. Create Congregation (Requires ADMIN role)
+POST {{api_url}}/churches/congregation
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "North Campus",
+  "address": {
+    "line1": "123 Main Street",
+    "line2": "Suite 100",
+    "city": "Springfield",
+    "postalCode": "62701"
+  }
+}
+
+> {% client.global.set("congregation_id", response.body.id); %}
+
+### 4g. List Congregations for the JWT Church
+GET {{api_url}}/churches/congregation
+Authorization: Bearer {{access_token}}
+
+### 4h. Get Congregation by ID (Replace with created congregation ID)
+GET {{api_url}}/churches/congregation/YOUR-CONGREGATION-ID-HERE
+Authorization: Bearer {{access_token}}
+
+### ===== FAMILY EXAMPLES =====
+
+### 4i. Create a family without congregationId (Should return 201; defaults to main)
+# @name createFamily
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Doe"
+}
+
+> {% client.global.set("family_id", response.body.id); %}
+
+### 4j. Create a family with a provided congregationId (Should return 201)
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Lee",
+  "congregationId": "{{congregation_id}}"
+}
+
+### 4k. Patch family name (Should return 200 with trimmed name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "  Doe Updated  "
+}
+
+### 4l. Patch family congregation (Should return 200; name is required)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Doe Updated",
+  "congregationId": "{{congregation_id}}"
+}
+
 ### ===== PRODUCT ENDPOINTS =====
 
 ### 5. Create Product (Requires USER role)

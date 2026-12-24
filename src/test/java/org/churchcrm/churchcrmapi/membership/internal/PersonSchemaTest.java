@@ -250,9 +250,9 @@ class PersonSchemaTest {
         UUID familyId = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO membership.families
-                    (id, church_id, name, created_at, updated_at, created_by, updated_by)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
-                """, familyId, churchId, "Family " + familyId);
+                    (id, church_id, congregation_id, name, created_at, updated_at, created_by, updated_by)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'test', 'test')
+                """, familyId, churchId, UUID.randomUUID(), "Family " + familyId);
         return familyId;
     }
 

@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.organization.internal;
+package org.churchcrm.churchcrmapi.organization.internal.congregation;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;

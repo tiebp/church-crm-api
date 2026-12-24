@@ -19,6 +19,9 @@ public record FamilyDto(
         @Schema(description = "Church ID (organization)", example = "550e8400-e29b-41d4-a716-446655440000")
         UUID churchId,
 
+        @Schema(description = "Congregation ID", example = "550e8400-e29b-41d4-a716-446655440000")
+        UUID congregationId,
+
         @Schema(description = "Family name", example = "Doe")
         String name,
 

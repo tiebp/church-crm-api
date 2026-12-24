@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.organization.internal;
+package org.churchcrm.churchcrmapi.organization.internal.church;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;

@@ -42,9 +42,37 @@ grant_type=password
 
 > {% client.global.set("admin_token", response.body.access_token); %}
 
+### ===== CONGREGATIONS =====
+
+### 2b. Create a congregation for the JWT church (Should return 201; requires ADMIN)
+# @name createCongregation
+POST {{api_url}}/churches/congregation
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "name": "North Campus",
+  "address": {
+    "line1": "123 Main Street",
+    "line2": "Suite 100",
+    "city": "Springfield",
+    "postalCode": "62701"
+  }
+}
+
+> {% client.global.set("congregation_id", response.body.id); %}
+
+### 2c. List congregations for the JWT church (Should return 200)
+GET {{api_url}}/churches/congregation
+Authorization: Bearer {{access_token}}
+
+### 2d. Get the created congregation by ID (Should return 200)
+GET {{api_url}}/churches/congregation/{{congregation_id}}
+Authorization: Bearer {{access_token}}
+
 ### ===== CREATE A FAMILY =====
 
-### 3. Create a family (Should return 201)
+### 3. Create a family without congregationId (Should return 201; defaults to main congregation)
 # @name createFamily
 POST {{api_url}}/membership/families
 Content-Type: application/json
@@ -64,6 +92,42 @@ Authorization: Bearer {{access_token}}
 }
 
 > {% client.global.set("family_id", response.body.id); %}
+
+### 3b. Create a family assigned to a provided congregation (Should return 201)
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Lee",
+  "congregationId": "{{congregation_id}}"
+}
+
+### 3c. Patch the family name (Should return 200 with trimmed name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "  Smith Updated  "
+}
+
+### 3d. Patch the family congregation (Should return 200; name is required)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Smith Updated",
+  "congregationId": "{{congregation_id}}"
+}
+
+### 3e. Missing required family name (Should return 400 with fieldErrors.name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{}
 
 ### ===== FAMILY ROLES =====
 

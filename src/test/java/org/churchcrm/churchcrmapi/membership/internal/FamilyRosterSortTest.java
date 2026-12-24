@@ -19,6 +19,16 @@ class FamilyRosterSortTest {
     }
 
     @Test
+    void familyOrderUsesPeoplePrefixForFamilyEntityGraphQuery() {
+        assertThat(FamilyRosterSort.FAMILY_ORDER).isEqualTo(Sort.by(
+                Sort.Order.asc("people.familyRoleConfig.sortOrder"),
+                Sort.Order.asc("people.name.lastName"),
+                Sort.Order.asc("people.name.firstName"),
+                Sort.Order.asc("people.id")
+        ));
+    }
+
+    @Test
     void orderIsAscendingOnly() {
         assertThat(FamilyRosterSort.ORDER.stream())
                 .allMatch(Sort.Order::isAscending)

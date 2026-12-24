@@ -9,14 +9,17 @@ import org.churchcrm.churchcrmapi.crosscutting.web.PageableSortResolver;
 import org.churchcrm.churchcrmapi.membership.FamilyDto;
 import org.churchcrm.churchcrmapi.membership.FamilySearchFilter;
 import org.churchcrm.churchcrmapi.membership.FamilySummaryDto;
+import org.churchcrm.churchcrmapi.membership.PatchFamilyDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyConflictException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyCongregationNotFoundException;
+import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyMainCongregationNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNameAlreadyExistsException;
 import org.churchcrm.churchcrmapi.membership.internal.families.errors.FamilyNotFoundException;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilyRosterSort;
 import org.churchcrm.churchcrmapi.membership.internal.families.resolvers.FamilySortResolver;
-import org.churchcrm.churchcrmapi.membership.internal.people.Person;
-import org.churchcrm.churchcrmapi.membership.internal.people.PersonRepository;
+import org.churchcrm.churchcrmapi.organization.CongregationDto;
+import org.churchcrm.churchcrmapi.organization.OrganizationFacade;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -36,10 +39,11 @@ import java.util.UUID;
 public class FamilyService {
 
     private final FamilyRepository repository;
-    private final PersonRepository personRepository;
     private final FamilyMapper mapper;
     private final FamilySortResolver familySortResolver;
+    private final OrganizationFacade organizationFacade;
     private final List<ConstraintViolationResolver<PostFamilyDto>> conflictResolvers;
+    private final List<ConstraintViolationResolver<PatchFamilyDto>> patchConflictResolvers;
 
     /**
      * Creates a family for the caller's church.
@@ -51,8 +55,11 @@ public class FamilyService {
             throw new FamilyNameAlreadyExistsException(dto.name());
         }
 
+        UUID congregationId = resolveCreationCongregation(dto.congregationId(), churchId);
+
         Family entity = mapper.toEntity(dto);
         entity.setChurchId(churchId);
+        entity.setCongregationId(congregationId);
 
         Family saved = ConflictSafeSave.saveAndFlush(
                 () -> repository.saveAndFlush(entity),
@@ -60,25 +67,80 @@ public class FamilyService {
                 conflictResolvers,
                 new FamilyConflictException());
 
-        log.info("Created Family: id={}, church={}", saved.getId(), churchId);
+        log.info("Created Family: id={}, church={}, congregation={}", saved.getId(), churchId, congregationId);
 
-        return mapper.toDto(saved, List.of());
+        return mapper.toDto(saved, saved.getPeople());
+    }
+
+    private UUID resolveCreationCongregation(UUID congregationId, UUID churchId) {
+        if (congregationId != null) {
+            return organizationFacade.findByIdAndChurchId(congregationId, churchId)
+                    .map(CongregationDto::id)
+                    .orElseThrow(() -> new FamilyCongregationNotFoundException(congregationId));
+        }
+
+        return organizationFacade.findMainByChurchId(churchId)
+                .map(CongregationDto::id)
+                .orElseThrow(() -> {
+                    log.error("No main congregation found for church: {}", churchId);
+                    return new FamilyMainCongregationNotFoundException(churchId);
+                });
     }
 
     /**
      * Gets a family by id scoped to the caller's church, including its roster.
-     * The family and its SQL-ordered roster are loaded in two church-scoped queries.
+     * The family and its SQL-ordered roster are loaded through the repository
+     * EntityGraph in one church-scoped query.
      * Returns 404 when the family does not exist or belongs to another church.
      */
     public FamilyDto getById(UUID id, UUID churchId) {
-        Family family = repository.findByChurchIdAndId(churchId, id)
+        Family family = repository.findByChurchIdAndId(churchId, id, FamilyRosterSort.FAMILY_ORDER)
                 .orElseThrow(() -> new FamilyNotFoundException(id));
-        List<Person> roster = personRepository.findByChurchIdAndFamilyId(
-                churchId,
-                family.getId(),
-                FamilyRosterSort.ORDER);
+        return mapper.toDto(family, family.getPeople());
+    }
 
-        return mapper.toDto(family, roster);
+    /**
+     * Updates a family's required name and optional congregation within the caller's church.
+     * A patch whose supplied values match the current state returns the existing detail
+     * without saving so audit fields do not change.
+     */
+    @Transactional
+    public FamilyDto update(UUID id, PatchFamilyDto dto, UUID churchId) {
+        Family family = repository.findByChurchIdAndId(churchId, id, FamilyRosterSort.FAMILY_ORDER)
+                .orElseThrow(() -> new FamilyNotFoundException(id));
+
+        UUID requestedCongregationId = dto.congregationId();
+        boolean nameChanged = !dto.name().equals(family.getName());
+        boolean congregationChanged = requestedCongregationId != null
+                && !requestedCongregationId.equals(family.getCongregationId());
+
+        if (!nameChanged && !congregationChanged) {
+            return mapper.toDto(family, family.getPeople());
+        }
+
+        if (nameChanged
+                && repository.existsByChurchIdAndNameIgnoreCaseAndIdNot(churchId, dto.name(), id)) {
+            throw new FamilyNameAlreadyExistsException(dto.name());
+        }
+
+        UUID resolvedCongregationId = !congregationChanged
+                ? family.getCongregationId()
+                : organizationFacade.findByIdAndChurchId(requestedCongregationId, churchId)
+                    .map(CongregationDto::id)
+                    .orElseThrow(() -> new FamilyCongregationNotFoundException(requestedCongregationId));
+
+        family.setName(dto.name());
+        family.setCongregationId(resolvedCongregationId);
+
+        Family saved = ConflictSafeSave.saveAndFlush(
+                () -> repository.saveAndFlush(family),
+                dto,
+                patchConflictResolvers,
+                new FamilyConflictException());
+
+        log.info("Updated Family: id={}, church={}", saved.getId(), churchId);
+
+        return mapper.toDto(saved, saved.getPeople());
     }
 
     /**

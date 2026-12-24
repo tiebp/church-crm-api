@@ -69,6 +69,45 @@ Use the membership search implementation as the reference:
   fields. Map only the page content; use `PageResponse.of(list, page)` or
   `PageResponse.from(page)`.
 
+## Read queries and EntityGraph (default)
+
+Use `EntityGraph` by default for read paths so an operation avoids N+1 loads and
+unnecessary database round trips:
+
+- **Single query default:** load the aggregate and its required associations in
+  one query with `@EntityGraph` or an explicit fetch graph. Do not make more
+  than one database trip for a read operation unless it is justified in the
+  design or explicitly documented in the change. Assert the expected statement
+  count with Hibernate statistics (for example `FamilyGetQueryCountTest`).
+- **Detail and roster reads:** load collections and their nested to-one
+  associations in the same graph, for example
+  `FamilyRepository.findByChurchIdAndId(churchId, id, Sort)` with `address`,
+  `audit`, `people`, `people.family`, `people.familyRoleConfig`, and
+  `people.membershipStatus`. Map the loaded collection directly; do not add a
+  service helper that performs a second roster query.
+- **Sorting an EntityGraph collection:** Spring Data resolves `Sort` paths from
+  the repository root, so collection sort properties must be prefixed with the
+  collection path. `FamilyRosterSort.FAMILY_ORDER` uses `people.*` for the
+  `Family` query; `PersonRepository` roster queries use the unprefixed
+  `FamilyRosterSort.ORDER`. Verify actual SQL ordering and statement count.
+- **Paged reads:** keep the ADR-0019 override of `findAll(Specification,
+  Pageable)` with `@EntityGraph` for to-one associations so page and count
+  statement counts stay constant and covered by query-count tests.
+
+## Module-level facades and shared value objects (ADR-0022)
+
+- **Facade contract:** when another module needs a synchronous read/validation
+  contract, expose a `*Facade` interface in the module public root and implement
+  it with an internal `*FacadeService` at `{module}.internal` root, even when
+  the module has capability subpackages. The facade delegates to capability
+  services and contains no domain logic. Example: `OrganizationFacade` →
+  `organization.internal.OrganizationFacadeService` →
+  `CongregationService`.
+- **Shared value objects:** embedded value objects shared by sibling
+  capabilities stay with the capability that owns their persisted model;
+  sibling capabilities may import them within `.internal` (for example
+  `organization.internal.congregation.Address`).
+
 ## Typed domain exceptions (ADR-0021)
 
 Represent each distinct service-layer domain error with a top-level exception
@@ -226,6 +265,11 @@ follow the composable resolver pattern instead of parsing SQL in services:
 ## Before finishing
 
 - [ ] ADR updated if a new cross-cutting pattern was introduced or changed.
+- [ ] Read paths use EntityGraph by default; any multi-query read is justified
+      in the design or change, and query-count tests cover the expected number
+      of statements.
+- [ ] Module-level public contracts follow the `*Facade` / internal
+      `*FacadeService` pattern (ADR-0022).
 - [ ] Internal types follow ADR-0022: core lifecycle types at the capability
       root, exceptions in `.errors`, sort/constraint resolvers in `.resolvers`,
       validation components in `.validators`.

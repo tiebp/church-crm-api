@@ -24,7 +24,7 @@ class FamilyOpenApiTest {
     private MockMvc mockMvc;
 
     @Test
-    void openApiDocumentContainsFamilyCreationSearchAndDetailRead() throws Exception {
+    void openApiDocumentContainsFamilyCreationSearchDetailReadAndPatch() throws Exception {
         mockMvc.perform(get("/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['/membership/families'].post").exists())
@@ -44,10 +44,22 @@ class FamilyOpenApiTest {
                 .andExpect(jsonPath("$.paths['/membership/families/{id}'].get").exists())
                 .andExpect(jsonPath("$.paths['/membership/families/{id}'].post").doesNotExist())
                 .andExpect(jsonPath("$.paths['/membership/families/{id}'].put").doesNotExist())
-                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch").doesNotExist())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['200']").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['400']").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['401']").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['404']").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['409']").exists())
+                .andExpect(jsonPath("$.paths['/membership/families/{id}'].patch.responses['500']").exists())
                 .andExpect(jsonPath("$.paths['/membership/families/{id}'].delete").doesNotExist())
                 .andExpect(jsonPath("$.components.schemas.PostFamilyDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PostFamilyDto.properties.congregationId").exists())
+                .andExpect(jsonPath("$.components.schemas.PatchFamilyDto").exists())
+                .andExpect(jsonPath("$.components.schemas.PatchFamilyDto.properties.name").exists())
+                .andExpect(jsonPath("$.components.schemas.PatchFamilyDto.properties.congregationId").exists())
+                .andExpect(jsonPath("$.components.schemas.PatchFamilyDto.required", hasItem("name")))
                 .andExpect(jsonPath("$.components.schemas.FamilyDto").exists())
+                .andExpect(jsonPath("$.components.schemas.FamilyDto.properties.congregationId").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilyDto.properties.people").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilyDto.properties.people.type").value("array"))
                 .andExpect(jsonPath("$.components.schemas.FamilyDto.properties.people.items").exists())
@@ -56,6 +68,7 @@ class FamilyOpenApiTest {
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.id").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.churchId").exists())
+                .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.congregationId").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.name").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.address").exists())
                 .andExpect(jsonPath("$.components.schemas.FamilySummaryDto.properties.weddingDate").exists())

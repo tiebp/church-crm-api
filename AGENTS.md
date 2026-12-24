@@ -782,7 +782,7 @@ public class {Entity}NotFoundException extends NotFoundException {
   (ADR-0022; implementation type, not module public API unless cross-module use
   requires promotion)
 - ✅ Omit `{capability}` when the module has no capability split (for example
-  `organization.internal.errors`, `identity.internal.errors`)
+  `identity.internal.errors`)
 - ✅ GlobalExceptionHandler automatically handles all base types
 
 ---
@@ -936,7 +936,7 @@ subtree. Organize each capability by responsibility (ADR-0022): keep core
 lifecycle types at the capability root and put exceptions, resolvers,
 validators, and optional config in canonical subpackages. When a module has no
 capability split, use the subpackages directly under `.internal` (for example
-`organization.internal.errors`). Nested subpackages remain implementation
+`identity.internal.errors`). Nested subpackages remain implementation
 types, never public module API. Java visibility inside `.internal` is not the
 module boundary (ADR-0002); cross-module access is rejected by
 `ApplicationModules.verify()`.

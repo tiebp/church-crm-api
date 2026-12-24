@@ -2,6 +2,10 @@ package org.churchcrm.churchcrmapi.organization.internal;
 
 import org.churchcrm.churchcrmapi.organization.AddressDto;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
+import org.churchcrm.churchcrmapi.organization.internal.church.Church;
+import org.churchcrm.churchcrmapi.organization.internal.church.ChurchMapper;
+import org.churchcrm.churchcrmapi.organization.internal.church.ChurchMapperImpl;
+import org.churchcrm.churchcrmapi.organization.internal.congregation.Address;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;

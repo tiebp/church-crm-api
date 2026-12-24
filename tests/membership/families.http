@@ -12,6 +12,9 @@
 ### The realm's default user has no ADMIN role; any authenticated user may create a family.
 @username = john.doe
 @password = 12345
+### Creating a congregation requires the ADMIN role for the same church.
+@admin_username = admin
+@admin_password = admin
 
 ### ===== AUTHENTICATION =====
 
@@ -30,10 +33,53 @@ grant_type=password
 
 > {% client.global.set("access_token", response.body.access_token); %}
 
+### 1b. Get Access Token with ADMIN role for congregation creation
+# @name getAdminToken
+POST {{keycloak_url}}/realms/{{realm}}/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password
+&client_id={{client_id}}
+&client_secret={{client_secret}}
+&username={{admin_username}}
+&password={{admin_password}}
+&scope=email
+
+> {% client.global.set("admin_token", response.body.access_token); %}
+
+### ===== CONGREGATION EXAMPLES =====
+
+### 1c. Create a congregation (Should return 201; requires ADMIN)
+# @name createCongregation
+POST {{api_url}}/churches/congregation
+Content-Type: application/json
+Authorization: Bearer {{admin_token}}
+
+{
+  "name": "North Campus",
+  "address": {
+    "line1": "123 Main Street",
+    "line2": "Suite 100",
+    "city": "Springfield",
+    "postalCode": "62701"
+  }
+}
+
+> {% client.global.set("congregation_id", response.body.id); %}
+
+### 1d. List congregations for the JWT church (Should return 200)
+GET {{api_url}}/churches/congregation
+Authorization: Bearer {{access_token}}
+
+### 1e. Get a congregation by ID (Should return 200)
+GET {{api_url}}/churches/congregation/{{congregation_id}}
+Authorization: Bearer {{access_token}}
+
 ### ===== CREATE FAMILIES =====
 
 ### 2. Create a family with only the required name (Should return 201)
-### churchId, address, and weddingDate are omitted.
+### churchId, address, weddingDate, and congregationId are omitted; the family
+### defaults to the JWT church's main congregation.
 # @name createFamily
 POST {{api_url}}/membership/families
 Content-Type: application/json
@@ -81,6 +127,17 @@ Authorization: Bearer {{access_token}}
 
 {
   "name": "   Brown   "
+}
+
+### 5b. Create a family assigned to a provided congregation (Should return 201)
+### congregationId must belong to the JWT church; request #1c created "North Campus".
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Lee",
+  "congregationId": "{{congregation_id}}"
 }
 
 ### ===== ERROR SCENARIOS =====
@@ -177,6 +234,16 @@ Authorization: Bearer {{access_token}}
   "weddingDate": "18/06/2005"
 }
 
+### 13b. Unknown congregation on family creation (Should return 404)
+POST {{api_url}}/membership/families
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Unknown Congregation Family",
+  "congregationId": "00000000-0000-0000-0000-000000000000"
+}
+
 ### 14. Duplicate name in the same church (Should return 409 with conflictType=name)
 ### Request #2 created "Doe"; this case-variant must be rejected.
 POST {{api_url}}/membership/families
@@ -195,11 +262,77 @@ Content-Type: application/json
   "name": "Doe"
 }
 
-### ===== NO READ ENDPOINT =====
+### ===== READ, SEARCH, AND PATCH FAMILIES =====
 
-### 16. Only POST /membership/families is exposed (GET returns no family data and is not 403)
+### 16. Get the created family by ID (Should return 200)
 GET {{api_url}}/membership/families/{{family_id}}
 Authorization: Bearer {{access_token}}
+
+### 17. Search families in the JWT church (Should return 200)
+GET {{api_url}}/membership/families?name=Doe&page=1&pageSize=20&sort=name,asc
+Authorization: Bearer {{access_token}}
+
+### 18. Patch family name (Should return 200 with trimmed name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "  Doe Updated  "
+}
+
+### 19. Patch family congregation (Should return 200; name is required)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Doe Updated",
+  "congregationId": "{{congregation_id}}"
+}
+
+### 20. Patch family name and congregation (Should return 200)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Doe Updated Again",
+  "congregationId": "{{congregation_id}}"
+}
+
+### 21. Missing required name (Should return 400 with fieldErrors.name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{}
+
+### 22. Invalid patch name (Should return 400 with fieldErrors.name)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "  ab  "
+}
+
+### 23. Patch unknown family or cross-church family (Should return 404)
+PATCH {{api_url}}/membership/families/00000000-0000-0000-0000-000000000000
+Content-Type: application/json
+Authorization: Bearer {{access_token}}
+
+{
+  "name": "Missing Family"
+}
+
+### 24. Unauthenticated patch request (Should return 401)
+PATCH {{api_url}}/membership/families/{{family_id}}
+Content-Type: application/json
+
+{
+  "name": "Doe"
+}
 
 ### To verify the same name is allowed in another church, obtain a token with an
 ### organization_id claim for a different church and repeat request #2 with "Doe".

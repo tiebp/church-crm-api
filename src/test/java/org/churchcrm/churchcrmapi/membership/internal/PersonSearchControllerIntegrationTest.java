@@ -354,9 +354,9 @@ class PersonSearchControllerIntegrationTest {
         UUID familyId = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO membership.families
-                    (id, church_id, name, created_at, updated_at)
-                VALUES (?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, familyId, churchId, name);
+                    (id, church_id, congregation_id, name, created_at, updated_at)
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, familyId, churchId, UUID.randomUUID(), name);
         return familyId;
     }
 

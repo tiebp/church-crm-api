@@ -1,4 +1,4 @@
-package org.churchcrm.churchcrmapi.organization.internal;
+package org.churchcrm.churchcrmapi.organization.internal.church;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -7,6 +7,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import org.churchcrm.churchcrmapi.crosscutting.auditing.Audit;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
+import org.churchcrm.churchcrmapi.organization.internal.congregation.Congregation;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.util.ArrayList;
@@ -38,7 +39,7 @@ public class Church {
     @Embedded
     private Audit audit = new Audit();
 
-    static Church create(CreateChurchDto request, ChurchMapper mapper) {
+    public static Church create(CreateChurchDto request, ChurchMapper mapper) {
         var church = mapper.toChurch(request);
         
         var mainCongregation = Congregation.createMain(church, mapper.toAddress(request.address()));

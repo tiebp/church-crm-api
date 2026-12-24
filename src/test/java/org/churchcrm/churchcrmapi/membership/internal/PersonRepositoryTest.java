@@ -348,6 +348,7 @@ class PersonRepositoryTest {
     private UUID createFamily(UUID churchId, String name) {
         Family family = new Family();
         family.setChurchId(churchId);
+        family.setCongregationId(UUID.randomUUID());
         family.setName(name);
         return familyRepository.saveAndFlush(family).getId();
     }

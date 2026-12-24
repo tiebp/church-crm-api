@@ -75,7 +75,8 @@ so they are not lost; promote one to an ADR when it is addressed.
 - **CORS** for the `church-cms-ui` client (currently no CORS configuration).
 - **Health and observability**: no Spring Boot Actuator or metrics endpoint.
 - **Pagination for remaining list endpoints**: family/person search is paged
-  (ADR-0019); identity and membership-status listings are still simple/unpaged.
+  (ADR-0019); congregation, identity, and membership-status listings are still
+  simple/unpaged.
 - **Search indexes**: contains search currently scans within the church filter;
   no dedicated B-tree/`pg_trgm` index migration has been justified by
   production measurements yet (see ADR-0019).

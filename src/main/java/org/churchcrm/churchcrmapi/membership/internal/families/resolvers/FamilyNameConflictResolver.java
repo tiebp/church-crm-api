@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.Optional;
 
 /**
- * Maps a unique family name constraint violation to a conflict exception.
+ * Maps a unique family name constraint violation on create to a conflict exception.
  */
 @Component
 public class FamilyNameConflictResolver implements ConstraintViolationResolver<PostFamilyDto> {
@@ -19,10 +19,15 @@ public class FamilyNameConflictResolver implements ConstraintViolationResolver<P
     @Override
     public Optional<RuntimeException> mapConstraintViolation(
             DataIntegrityViolationException ex, PostFamilyDto dto) {
+        return mapNameConflict(ex, dto.name());
+    }
+
+    static Optional<RuntimeException> mapNameConflict(
+            DataIntegrityViolationException ex, String name) {
         String message = ex.getMostSpecificCause().getMessage();
 
         if (message != null && message.contains(UNIQUE_NAME_INDEX)) {
-            return Optional.of(new FamilyNameAlreadyExistsException(dto.name()));
+            return Optional.of(new FamilyNameAlreadyExistsException(name));
         }
 
         return Optional.empty();

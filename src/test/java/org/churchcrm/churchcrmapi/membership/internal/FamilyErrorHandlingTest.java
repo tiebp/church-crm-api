@@ -1,5 +1,6 @@
 package org.churchcrm.churchcrmapi.membership.internal;
 
+import org.churchcrm.churchcrmapi.membership.PatchFamilyDto;
 import org.churchcrm.churchcrmapi.membership.PostFamilyDto;
 import org.churchcrm.churchcrmapi.membership.internal.families.FamilyService;
 import org.churchcrm.churchcrmapi.utils.JwtTestDsl;
@@ -17,6 +18,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -43,6 +45,21 @@ class FamilyErrorHandlingTest {
                         .with(JwtTestDsl.jwt().organization(UUID.randomUUID()).build())
                         .contentType("application/json")
                         .content("{\"name\":\"Doe\"}"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.detail").value("An unexpected error occurred"))
+                .andExpect(jsonPath("$.detail").value(not(containsString("sensitive internal detail"))));
+    }
+
+    @Test
+    void unexpectedUpdateFailureReturnsGenericProblemDetail() throws Exception {
+        UUID familyId = UUID.randomUUID();
+        when(service.update(any(UUID.class), any(PatchFamilyDto.class), any(UUID.class)))
+                .thenThrow(new IllegalStateException("sensitive internal detail"));
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(JwtTestDsl.jwt().organization(UUID.randomUUID()).build())
+                        .contentType("application/json")
+                        .content("{\"name\":\"Smith\"}"))
                 .andExpect(status().isInternalServerError())
                 .andExpect(jsonPath("$.detail").value("An unexpected error occurred"))
                 .andExpect(jsonPath("$.detail").value(not(containsString("sensitive internal detail"))));

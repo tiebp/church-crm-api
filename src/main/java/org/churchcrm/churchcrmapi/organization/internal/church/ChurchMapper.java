@@ -1,15 +1,17 @@
-package org.churchcrm.churchcrmapi.organization.internal;
+package org.churchcrm.churchcrmapi.organization.internal.church;
 
 import org.churchcrm.churchcrmapi.organization.AddressDto;
 import org.churchcrm.churchcrmapi.organization.ChurchCreated;
 import org.churchcrm.churchcrmapi.organization.ChurchDto;
 import org.churchcrm.churchcrmapi.organization.CreateChurchDto;
+import org.churchcrm.churchcrmapi.organization.internal.congregation.Address;
+import org.churchcrm.churchcrmapi.organization.internal.congregation.Congregation;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.Named;
 
 @Mapper(componentModel = "spring")
-interface ChurchMapper {
+public interface ChurchMapper {
 
     Address toAddress(AddressDto dto);
 

@@ -21,12 +21,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -56,7 +59,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createWithOnlyNameReturnsCreatedFamily() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         var response = mockMvc.perform(post("/membership/families")
                         .with(user(churchId))
@@ -67,6 +70,7 @@ class FamilyControllerIntegrationTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.churchId").value(churchId.toString()))
+                .andExpect(jsonPath("$.congregationId").value(mainCongregationId(churchId).toString()))
                 .andExpect(jsonPath("$.name").value("Doe"))
                 .andExpect(jsonPath("$.address").value(nullValue()))
                 .andExpect(jsonPath("$.weddingDate").value(nullValue()))
@@ -85,11 +89,12 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createWithFullAddressAndWeddingDateReturnsStoredValues() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         var dto = new PostFamilyDto(
                 "Doe",
                 new PostFamilyAddressDto("123 Main Street", "Suite 100", "Springfield", "Illinois", "United States", "62701"),
-                LocalDate.of(2005, 6, 18));
+                LocalDate.of(2005, 6, 18),
+                null);
 
         mockMvc.perform(post("/membership/families")
                         .with(user(churchId))
@@ -108,7 +113,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createWithRoleLessJwtReturnsCreated() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         mockMvc.perform(post("/membership/families")
                         .with(JwtTestDsl.jwt().organization(churchId).build())
@@ -122,7 +127,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createTrimsName() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         mockMvc.perform(post("/membership/families")
                         .with(user(churchId))
@@ -136,7 +141,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createWithEmptyOptionalAddressFieldsStoresThemAsNull() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         mockMvc.perform(post("/membership/families")
                         .with(user(churchId))
@@ -168,7 +173,7 @@ class FamilyControllerIntegrationTest {
         mockMvc.perform(post("/membership/families")
                         .with(user(UUID.randomUUID()))
                         .contentType("application/json")
-                        .content(objectMapper.writeValueAsString(new PostFamilyDto(name, null, null))))
+                        .content(objectMapper.writeValueAsString(new PostFamilyDto(name, null, null, null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.name").exists());
     }
@@ -179,7 +184,7 @@ class FamilyControllerIntegrationTest {
                         .with(user(UUID.randomUUID()))
                         .contentType("application/json")
                         .content(objectMapper.writeValueAsString(
-                                new PostFamilyDto("a".repeat(201), null, null))))
+                                new PostFamilyDto("a".repeat(201), null, null, null))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.fieldErrors.name").exists());
     }
@@ -246,7 +251,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createRejectsDuplicateNameCaseInsensitivelyInSameChurch() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         create(churchId, """
                 {"name":"Doe"}
                 """);
@@ -265,22 +270,25 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void createAllowsSameNameInAnotherChurch() throws Exception {
-        create(UUID.randomUUID(), """
+        UUID churchX = createChurchWithMain();
+        UUID churchY = createChurchWithMain();
+        create(churchX, """
                 {"name":"Doe"}
                 """);
 
         mockMvc.perform(post("/membership/families")
-                        .with(user(UUID.randomUUID()))
+                        .with(user(churchY))
                         .contentType("application/json")
                         .content("""
                                 {"name":"Doe"}
                                 """))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.churchId").value(churchY.toString()));
     }
 
     @Test
     void createIgnoresChurchIdInRequestBody() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         UUID otherChurchId = UUID.randomUUID();
         String body = """
                 {"churchId":"%s","name":"Doe"}
@@ -303,7 +311,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void validationFailurePersistsNothing() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
 
         mockMvc.perform(post("/membership/families")
                         .with(user(churchId))
@@ -318,7 +326,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void duplicateNamePersistsNothing() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         create(churchId, """
                 {"name":"Doe"}
                 """);
@@ -336,7 +344,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void getReturnsFamilyWithEmptyRosterAndAudit() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         UUID id = create(churchId, """
                 {"name":"Doe","weddingDate":"2005-06-18"}
                 """);
@@ -346,6 +354,7 @@ class FamilyControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.churchId").value(churchId.toString()))
+                .andExpect(jsonPath("$.congregationId").value(mainCongregationId(churchId).toString()))
                 .andExpect(jsonPath("$.name").value("Doe"))
                 .andExpect(jsonPath("$.weddingDate").value("2005-06-18"))
                 .andExpect(jsonPath("$.people").isEmpty())
@@ -357,7 +366,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void getReturnsRosterOrderedByConfiguredRoleOrderThenNameAndIdWithResolvedLabels() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         UUID familyId = create(churchId, """
                 {"name":"Doe Family"}
                 """);
@@ -410,7 +419,7 @@ class FamilyControllerIntegrationTest {
 
     @Test
     void getReturnsNotFoundForFamilyInAnotherChurch() throws Exception {
-        UUID churchId = UUID.randomUUID();
+        UUID churchId = createChurchWithMain();
         UUID id = create(churchId, """
                 {"name":"Doe"}
                 """);
@@ -427,6 +436,357 @@ class FamilyControllerIntegrationTest {
         mockMvc.perform(get("/membership/families/" + UUID.randomUUID())
                         .with(user(UUID.randomUUID())))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void createWithProvidedCongregationAssignsProvidedCongregation() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID congregationId = createCongregation(churchId, "North Campus");
+
+        var response = mockMvc.perform(post("/membership/families")
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(congregationId)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.congregationId").value(congregationId.toString()))
+                .andReturn();
+
+        FamilyDto created = objectMapper.readValue(
+                response.getResponse().getContentAsString(), FamilyDto.class);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT congregation_id FROM membership.families WHERE id = ?",
+                UUID.class, created.id())).isEqualTo(congregationId);
+    }
+
+    @Test
+    void createRejectsUnknownCongregation() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID unknownCongregationId = UUID.randomUUID();
+
+        mockMvc.perform(post("/membership/families")
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(unknownCongregationId)))
+                .andExpect(status().isNotFound());
+
+        assertThat(familyCount(churchId)).isZero();
+    }
+
+    @Test
+    void createRejectsCrossChurchCongregation() throws Exception {
+        UUID churchX = createChurchWithMain();
+        UUID churchY = createChurchWithMain();
+        UUID congregationY = createCongregation(churchY, "Other Campus");
+
+        mockMvc.perform(post("/membership/families")
+                        .with(user(churchX))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(congregationY)))
+                .andExpect(status().isNotFound());
+
+        assertThat(familyCount(churchX)).isZero();
+    }
+
+    @Test
+    void createRejectsChurchWithoutMainCongregation() throws Exception {
+        UUID churchId = createChurch();
+
+        mockMvc.perform(post("/membership/families")
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        assertThat(familyCount(churchId)).isZero();
+    }
+
+    @Test
+    void patchEmptyObjectReturnsBadRequestWithoutUpdatingFamily() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+        FamilyAudit before = familyAudit(familyId);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        assertThat(familyName(familyId)).isEqualTo("Doe");
+        assertThat(familyAudit(familyId)).isEqualTo(before);
+    }
+
+    @Test
+    void patchRequiresNameEvenWhenCongregationSupplied() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID congregationId = createCongregation(churchId, "North Campus");
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"congregationId":"%s"}
+                                """.formatted(congregationId)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        assertThat(familyName(familyId)).isEqualTo("Doe");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT congregation_id FROM membership.families WHERE id = ?",
+                UUID.class, familyId)).isEqualTo(mainCongregationId(churchId));
+    }
+
+    @Test
+    void patchNameUpdatesNameAuditAndPreservesCongregationAndRoster() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+        createStatus(churchId, "member", "Member");
+        saveRole(churchId, "husband", "Husband", 10, true);
+        UUID personId = savePerson(uuid(100), churchId, familyId, "husband", "John", "Doe", "member");
+        entityManager.clear();
+        FamilyAudit before = familyAudit(familyId);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(JwtTestDsl.jwt().organization(churchId).subject("user-b").build())
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"  Smith  "}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Smith"))
+                .andExpect(jsonPath("$.congregationId").value(mainCongregationId(churchId).toString()))
+                .andExpect(jsonPath("$.people.length()").value(1))
+                .andExpect(jsonPath("$.people[0].id").value(personId.toString()));
+
+        FamilyAudit after = familyAudit(familyId);
+        assertThat(after.createdBy()).isEqualTo(before.createdBy());
+        assertThat(after.createdAt()).isEqualTo(before.createdAt());
+        assertThat(after.updatedBy()).isEqualTo("user-b");
+        assertThat(after.updatedAt().toInstant()).isAfterOrEqualTo(before.updatedAt().toInstant());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM membership.people WHERE family_id = ?", Long.class, familyId))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void patchCongregationUpdatesCongregationAndKeepsName() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID congregationId = createCongregation(churchId, "North Campus");
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(congregationId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Doe"))
+                .andExpect(jsonPath("$.congregationId").value(congregationId.toString()));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT congregation_id FROM membership.families WHERE id = ?",
+                UUID.class, familyId)).isEqualTo(congregationId);
+    }
+
+    @Test
+    void patchBothFieldsUpdatesBoth() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID congregationId = createCongregation(churchId, "North Campus");
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Smith","congregationId":"%s"}
+                                """.formatted(congregationId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Smith"))
+                .andExpect(jsonPath("$.congregationId").value(congregationId.toString()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   ", "ab"})
+    void patchRejectsEmptyBlankOrTooShortName(String name) throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"%s"}
+                                """.formatted(name)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        assertThat(familyName(familyId)).isEqualTo("Doe");
+    }
+
+    @Test
+    void patchRejectsNameLongerThanTwoHundredCharacters() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"%s"}
+                                """.formatted("a".repeat(201))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.fieldErrors.name").exists());
+
+        assertThat(familyName(familyId)).isEqualTo("Doe");
+    }
+
+    @Test
+    void patchRejectsDuplicateNameCaseInsensitively() throws Exception {
+        UUID churchId = createChurchWithMain();
+        create(churchId, """
+                {"name":"Doe"}
+                """);
+        UUID smithId = create(churchId, """
+                {"name":"Smith"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + smithId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"doe"}
+                                """))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.conflictType").value("name"));
+
+        assertThat(familyName(smithId)).isEqualTo("Smith");
+    }
+
+    @Test
+    void patchAllowsOwnNameCaseChange() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchId))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"DOE"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("DOE"));
+
+        assertThat(familyName(familyId)).isEqualTo("DOE");
+    }
+
+    @Test
+    void patchRejectsMissingOrCrossChurchFamily() throws Exception {
+        UUID churchX = createChurchWithMain();
+        UUID churchY = createChurchWithMain();
+        UUID familyId = create(churchX, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + UUID.randomUUID())
+                        .with(user(churchX))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Smith"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchY))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Smith"}
+                                """))
+                .andExpect(status().isNotFound());
+
+        assertThat(familyName(familyId)).isEqualTo("Doe");
+    }
+
+    @Test
+    void patchRejectsUnknownOrCrossChurchCongregation() throws Exception {
+        UUID churchX = createChurchWithMain();
+        UUID churchY = createChurchWithMain();
+        UUID congregationY = createCongregation(churchY, "Other Campus");
+        UUID familyId = create(churchX, """
+                {"name":"Doe"}
+                """);
+        UUID originalCongregationId = mainCongregationId(churchX);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchX))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(UUID.randomUUID())))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(user(churchX))
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Doe","congregationId":"%s"}
+                                """.formatted(congregationY)))
+                .andExpect(status().isNotFound());
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT congregation_id FROM membership.families WHERE id = ?",
+                UUID.class, familyId)).isEqualTo(originalCongregationId);
+    }
+
+    @Test
+    void patchWithoutJwtReturnsUnauthorized() throws Exception {
+        mockMvc.perform(patch("/membership/families/" + UUID.randomUUID())
+                        .contentType("application/json")
+                        .content("{}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void patchWithRoleLessJwtSucceeds() throws Exception {
+        UUID churchId = createChurchWithMain();
+        UUID familyId = create(churchId, """
+                {"name":"Doe"}
+                """);
+
+        mockMvc.perform(patch("/membership/families/" + familyId)
+                        .with(JwtTestDsl.jwt().organization(churchId).build())
+                        .contentType("application/json")
+                        .content("""
+                                {"name":"Smith"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Smith"));
     }
 
     private RequestPostProcessor user(UUID churchId) {
@@ -487,6 +847,69 @@ class FamilyControllerIntegrationTest {
 
     private UUID uuid(int value) {
         return UUID.fromString("00000000-0000-0000-0000-%012d".formatted(value));
+    }
+
+    private UUID createChurch() {
+        UUID churchId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO organization.churches (id, name, host_name) VALUES (?, ?, ?)",
+                churchId, "Test Church", "church-" + churchId);
+        return churchId;
+    }
+
+    private UUID createChurchWithMain() {
+        UUID churchId = createChurch();
+        createMainCongregation(churchId);
+        return churchId;
+    }
+
+    private UUID createMainCongregation(UUID churchId) {
+        return insertCongregation(churchId, "Main Congregation", true);
+    }
+
+    private UUID createCongregation(UUID churchId, String name) {
+        return insertCongregation(churchId, name, false);
+    }
+
+    private UUID insertCongregation(UUID churchId, String name, boolean isMain) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO organization.congregations (id, church_id, name, is_main)
+                VALUES (?, ?, ?, ?)
+                """, id, churchId, name, isMain);
+        return id;
+    }
+
+    private UUID mainCongregationId(UUID churchId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT id FROM organization.congregations
+                WHERE church_id = ? AND is_main = true
+                """, UUID.class, churchId);
+    }
+
+    private String familyName(UUID familyId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT name FROM membership.families WHERE id = ?", String.class, familyId);
+    }
+
+    private FamilyAudit familyAudit(UUID familyId) {
+        Map<String, Object> row = jdbcTemplate.queryForMap("""
+                SELECT created_by, created_at, updated_by, updated_at
+                FROM membership.families
+                WHERE id = ?
+                """, familyId);
+        return new FamilyAudit(
+                (String) row.get("created_by"),
+                (Timestamp) row.get("created_at"),
+                (String) row.get("updated_by"),
+                (Timestamp) row.get("updated_at"));
+    }
+
+    private record FamilyAudit(
+            String createdBy,
+            Timestamp createdAt,
+            String updatedBy,
+            Timestamp updatedAt) {
     }
 
     private long familyCount(UUID churchId) {

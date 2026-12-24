@@ -52,8 +52,8 @@ exception class in the owning capability's `.errors` subpackage (ADR-0022).
 - Put each class directly in `{module}.internal[.{capability}].errors` (for
   example `membership.internal.people.errors`,
   `membership.internal.families.errors`,
-  `membership.internal.statuses.errors`, `organization.internal.errors`,
-  `identity.internal.errors`). These are implementation types, not public
+  `membership.internal.statuses.errors`, `organization.internal.church.errors`,
+  `organization.internal.congregation.errors`, `identity.internal.errors`). These are implementation types, not public
   module API, unless a cross-module contract later requires them.
 - Extend the base exception matching the HTTP semantics from ADR-0013:
   `ValidationException` for 400, `ConflictException` for 409,
@@ -116,9 +116,13 @@ exception class in the owning capability's `.errors` subpackage (ADR-0022).
   - `MembershipStatusDefaultAlreadyExistsException` → `ConflictException`
     (`isDefault`, `true`).
   - `MembershipStatusConflictException` → `ConflictException` fallback.
-- Organization (`organization.internal.errors`):
+- Church (`organization.internal.church.errors`):
   - `ChurchHostnameAlreadyExistsException(String hostname)` →
     `ConflictException` (`hostname`, `hostname`).
+- Congregation (`organization.internal.congregation.errors`):
+  - `CongregationNotFoundException(UUID id)` → `NotFoundException`
+    (`Congregation`, id).
+  - `CongregationConflictException` → `ConflictException` fallback.
 - Identity (`identity.internal.errors`):
   - `UsernameAlreadyExistsException(String username)` → `ConflictException`
     (`username`, `username`).
